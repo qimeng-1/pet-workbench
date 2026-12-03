@@ -265,6 +265,15 @@
   .imgbox img { max-width: 100%; border: 1px solid var(--line); border-radius: 10px; }
   .chk { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text-2); cursor: pointer; }
   .chk input { padding: 0; accent-color: var(--brand); }
+  /* ===== 自选群发弹窗 ===== */
+  .bpx-list { max-height: 52vh; overflow: auto; border: 1px solid var(--line-soft); border-radius: 12px; background: var(--surface); }
+  .bpx-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); font-size: 13px; cursor: pointer; }
+  .bpx-row:last-child { border-bottom: 0; }
+  .bpx-row:hover { background: var(--surface-2); }
+  .bpx-row input { margin-top: 3px; accent-color: var(--brand); }
+  .bpx-main { flex: 1; min-width: 0; }
+  .bpx-sub { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .bpx-empty { padding: 22px; text-align: center; color: var(--muted); font-size: 13px; }
   /* ===== 提示条 ===== */
   .banner {
     position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 300;
@@ -1307,10 +1316,11 @@
         <select id="bcMode" data-page-node-id="OkKPFVRoFIPuTTjriXoccS">
           <option value="full" data-page-node-id="uJtYT6m49TX6U4OBjNBgEO">完整群发（全部在找）</option>
           <option value="pick" data-page-node-id="fvQcciTbSHdb9buru0EtIV">智能精选（按匹配度取前 N 条）</option>
-          <option value="incr" data-page-node-id="Lz08yuyjwG1H9Q0ZA7DyuM">增量群发（今日新增）</option>
-          <option value="confirm">增量群发（今日确认）</option>
+          <option value="incr" data-page-node-id="Lz08yuyjwG1H9Q0ZA7DyuM">增量群发（今日新增 / 新确认）</option>
+          <option value="custom">自选群发（手动勾选单子）</option>
         </select>
         <input id="bcTopN" type="number" min="5" max="60" value="15" title="精选条数" style="width:62px" data-page-node-id="sAn6v2GXuppNwdNrkcOKcs">
+        <button class="btn ghost" id="btnPickBc" style="display:none">选择单子</button>
         <label class="chk" data-page-node-id="eyorC2G7qTdXIjAqDacO2z"><input type="checkbox" id="bcHeader" data-page-node-id="tgGItLZbCFxukuMAnpmmGT"> 带抬头</label>
         <button class="btn" id="btnGenText" data-page-node-id="RTowh5fnDnndKikFm7cWBF">生成文案</button>
       </div>
@@ -1564,7 +1574,7 @@
 <script>
 /* ========================= 基础工具 ========================= */
 /* 版本号：改版时只改这里，发布.bat 会读取它并提示“四份一致” */
-const APP_VERSION = '2026.11.23.1';
+const APP_VERSION = '2026.12.03.2';
 const STORAGE_KEY = 'pet_transport_workbench_v1';
 /* 是否运行在预览窗口的 iframe 里（此时原生文件选择器不可用，会跳到空白页） */
 const EMBEDDED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
@@ -1658,7 +1668,7 @@ let state = {
   activeTab: 'order-out',
   savedAt: '',        // 数据最近一次改动时间（与服务器比对用，谁新用谁）
 };
-let ui = { search: '', status: '', dealMonth: '', reportRange: 'week', poolArchived: false };
+let ui = { search: '', status: '', dealMonth: '', reportRange: 'week', poolArchived: false, bcPicked: { order: [], pax: [] } };
 
 function load() {
   const raw = localStorage.getItem(STORAGE_KEY);
@@ -2684,12 +2694,15 @@ function matchPotential(rec, kind) {
   const cnt = cands.filter(c => c.score >= 0.5).length;
   return best * 0.6 + Math.min(cnt, 6) / 6 * 0.4;
 }
+function pickedBroadcastIds(kind) {
+  if (!ui.bcPicked) ui.bcPicked = { order: [], pax: [] };
+  if (!Array.isArray(ui.bcPicked[kind])) ui.bcPicked[kind] = [];
+  return ui.bcPicked[kind];
+}
 function pickBroadcastSet(recs, kind, mode) {
   if (mode === 'incr') {
-    return recs.filter(r => localDateStr(r.createdAt) === todayStr());
-  }
-  if (mode === 'confirm') {
-    return recs.filter(r => localDateStr(r.confirmedAt) === todayStr());
+    /* 「新增」和「新确认」合并：今天新录入或今天重新确认的都算 */
+    return recs.filter(r => isTodayNew(r));
   }
   if (mode === 'pick') {
     const n = Math.max(5, Math.min(60, parseInt(document.getElementById('bcTopN').value, 10) || 15));
@@ -2698,15 +2711,19 @@ function pickBroadcastSet(recs, kind, mode) {
     scored.sort((a, b) => (b.p - a.p) || (a.i - b.i));
     return scored.slice(0, n).map(x => x.r);
   }
+  if (mode === 'custom') {
+    /* 自选：只发勾选过的单子，顺序按勾选顺序 */
+    return pickedBroadcastIds(kind).map(id => recs.find(r => r.id === id)).filter(Boolean);
+  }
   return recs;
 }
 function modeLabel(mode) {
-  return mode === 'incr' ? '今日新增' : mode === 'confirm' ? '今日确认'
-    : mode === 'pick' ? '精选推荐' : '全部在找';
+  return mode === 'incr' ? '今日新增 / 新确认' : mode === 'confirm' ? '今日确认'
+    : mode === 'pick' ? '精选推荐' : mode === 'custom' ? '自选单子' : '全部在找';
 }
 function modeShort(mode) {
-  return mode === 'incr' ? '新增' : mode === 'confirm' ? '确认'
-    : mode === 'pick' ? '精选' : '全量';
+  return mode === 'incr' ? '新增/确认' : mode === 'confirm' ? '确认'
+    : mode === 'pick' ? '精选' : mode === 'custom' ? '自选' : '全量';
 }
 function buildText() {
   const kind = audienceKind();
@@ -2719,7 +2736,7 @@ function buildText() {
   const noteTxt = document.getElementById('bcNote').value.trim();
 
   let recs = (kind === 'order' ? state.orders : state.passengers).slice();
-  if (validOnly) recs = recs.filter(r => isActive(r, kind));
+  if (validOnly && mode !== 'custom') recs = recs.filter(r => isActive(r, kind));
   recs = pickBroadcastSet(recs, kind, mode);
 
   const head = (aud === 'carrier' ? '甲方端' : '乘客端') + ' · ' + modeLabel(mode) + '（' + cnDate(todayStr()) + '）';
@@ -2738,12 +2755,82 @@ function buildText() {
     sortRecs(recs).forEach(r => lines.push(buildLine(kind, r)));
   }
 
-  const body = lines.length ? lines.join('\n') : (mode === 'incr' ? '（今天暂无新增记录）' : mode === 'confirm' ? '（今天暂无确认记录）' : '（暂无符合条件的记录）');
+  const body = lines.length ? lines.join('\n') : (mode === 'custom' ? '（还没有勾选要群发的单子，点「选择单子」勾选）' : mode === 'incr' ? '（今天暂无新增 / 新确认记录）' : '（暂无符合条件的记录）');
   let out = (useHeader ? head + '\n' : '') + body;
   if (useNote && noteTxt) out += '\n\n此外\n' + noteTxt;
   document.getElementById('bcText').value = out;
   ui.lastBcCount = recs.length;
   document.getElementById('bcCount').textContent = `共 ${recs.length} 条`;
+}
+
+/* 自选群发：手动勾选要发的单子 */
+function updatePickBtn() {
+  const btn = document.getElementById('btnPickBc');
+  if (!btn) return;
+  const mode = document.getElementById('bcMode').value;
+  btn.style.display = mode === 'custom' ? '' : 'none';
+  const n = pickedBroadcastIds(audienceKind()).length;
+  btn.textContent = n ? '选择单子（已选 ' + n + ' 条）' : '选择单子';
+}
+function openBroadcastPicker() {
+  const kind = audienceKind();
+  const isOrder = kind === 'order';
+  const every = sortRecs((isOrder ? state.orders : state.passengers).slice());
+  const sel = new Set(pickedBroadcastIds(kind).filter(id => every.some(r => r.id === id)));
+  let q = '';
+  const rowHtml = r => {
+    const main = [dirLabel(r.dir), r.timeText || '时间未填', (r.from || '国内') + '→' + (r.to || '-'), r.contact || '（无联系方式）']
+      .filter(Boolean).join('　');
+    const extra = [r.airline, r.note, isOrder ? r.fee : ''].filter(Boolean).join('　');
+    return '<label class="bpx-row"><input type="checkbox" data-id="' + esc(r.id) + '"' + (sel.has(r.id) ? ' checked' : '') + '>' +
+      '<span class="bpx-main">' + esc(main) + (extra ? '<span class="bpx-sub">' + esc(extra) + '</span>' : '') + '</span>' +
+      '<span class="tag ' + statusTagClass(r.status) + '">' + esc(r.status || '') + '</span></label>';
+  };
+  showModalHtml('<h3>选择要群发的' + (isOrder ? '宠物订单' : '乘机人行程') + ' · ' + (isOrder ? '甲方端' : '乘客端') + '</h3>' +
+    '<div class="toolbar" style="margin-bottom:10px">' +
+      '<input id="bpxSearch" placeholder="搜索 时间 / 出发地 / 目的地 / 联系方式" style="flex:1; min-width:180px">' +
+      '<label class="chk"><input type="checkbox" id="bpxAll"> 全选当前列表</label>' +
+    '</div>' +
+    '<div class="bpx-list" id="bpxList"></div>' +
+    '<div class="footer"><span class="left hint">已选 <b id="bpxPicked">' + sel.size + '</b> 条</span>' +
+      '<button class="btn gray" id="bpxCancel">取消</button><button class="btn" id="bpxOk">确定</button></div>');
+  const list = document.getElementById('bpxList');
+  const allBox = document.getElementById('bpxAll');
+  const pickedEl = document.getElementById('bpxPicked');
+  let view = [];
+  const sync = () => {
+    pickedEl.textContent = sel.size;
+    allBox.checked = view.length > 0 && view.every(r => sel.has(r.id));
+  };
+  const paint = () => {
+    const ql = q.trim().toLowerCase();
+    view = every.filter(r => !ql || ['timeText', 'from', 'to', 'airline', 'note', 'contact', 'fee']
+      .some(k => String(r[k] || '').toLowerCase().includes(ql)));
+    list.innerHTML = view.length ? view.map(rowHtml).join('') : '<div class="bpx-empty">没有匹配的记录</div>';
+    list.querySelectorAll('input[type=checkbox]').forEach(cb => {
+      cb.onchange = () => { if (cb.checked) sel.add(cb.dataset.id); else sel.delete(cb.dataset.id); sync(); };
+    });
+    sync();
+  };
+  document.getElementById('bpxSearch').oninput = e => { q = e.target.value; paint(); };
+  allBox.onchange = () => {
+    if (allBox.checked) view.forEach(r => sel.add(r.id));
+    else view.forEach(r => sel.delete(r.id));
+    list.querySelectorAll('input[type=checkbox]').forEach(cb => { cb.checked = sel.has(cb.dataset.id); });
+    sync();
+  };
+  document.getElementById('bpxCancel').onclick = closeModal;
+  document.getElementById('bpxOk').onclick = () => {
+    ui.bcPicked[kind] = Array.from(sel);
+    const modeSel = document.getElementById('bcMode');
+    if (modeSel.value !== 'custom') modeSel.value = 'custom';
+    updatePickBtn();
+    closeModal();
+    clearImages();
+    buildText();
+    toast(sel.size ? '已选 ' + sel.size + ' 条，已生成群发文案' : '已清空自选单子');
+  };
+  paint();
 }
 
 /* ========================= 表格图片 ========================= */
@@ -2977,7 +3064,7 @@ function buildImage() {
   const titleOn = document.getElementById('bcHeader').checked;
   const splitDir = document.getElementById('bcSplitDir').checked;
   let recs = (kind === 'order' ? state.orders : state.passengers).slice();
-  if (validOnly) recs = recs.filter(r => isActive(r, kind));
+  if (validOnly && mode !== 'custom') recs = recs.filter(r => isActive(r, kind));
   recs = pickBroadcastSet(recs, kind, mode);
 
   const isOrder = kind === 'order';
@@ -5084,6 +5171,49 @@ function exportXlsx() {
   if (typeof XLSX === 'undefined') { toast('Excel 组件未加载（可能无网络），请改用 JSON 备份'); return; }
   const wb = XLSX.utils.book_new();
   const B = '';
+
+  /* 按内容估算列宽：中文按 2 个字符宽；标题 / 空行只有一格，不参与计算 */
+  const textWidth = s => {
+    let w = 0;
+    for (const ch of String(s == null ? '' : s)) w += /[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]/.test(ch) ? 2 : 1;
+    return w;
+  };
+  const makeSheet = (aoa, skipRows) => {
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const widths = [];
+    aoa.forEach((row, ri) => {
+      if (skipRows && skipRows.indexOf(ri) >= 0) return;   // 跨两块的说明行不撑列宽
+      const filled = (row || []).filter(v => String(v == null ? '' : v).trim() !== '').length;
+      if (filled <= 1) return;
+      (row || []).forEach((v, ci) => { widths[ci] = Math.max(widths[ci] || 0, textWidth(v)); });
+    });
+    const ncol = aoa.reduce((m, r) => Math.max(m, (r || []).length), 0);
+    ws['!cols'] = Array.from({ length: ncol }, (_, i) => {
+      const w = widths[i] || 0;
+      if (!w) return { wch: 3 };                          // 左右两块之间的空列
+      return { wch: Math.max(7, Math.min(46, w + 2)) };   // 至少放得下内容，避免被截断
+    });
+    /* 以空列分隔出左右两块，把对应列宽取一致，两张表看起来才齐 */
+    const blocks = [];
+    let start = 0;
+    ws['!cols'].forEach((c, i) => {
+      if (c.wch === 3) { if (i > start) blocks.push([start, i - 1]); start = i + 1; }
+    });
+    if (start < ws['!cols'].length) blocks.push([start, ws['!cols'].length - 1]);
+    if (blocks.length > 1) {
+      const base = blocks[0];
+      for (const b of blocks.slice(1)) {
+        const n = Math.min(base[1] - base[0], b[1] - b[0]) + 1;
+        for (let k = 0; k < n; k++) {
+          const w = Math.max(ws['!cols'][base[0] + k].wch, ws['!cols'][b[0] + k].wch);
+          ws['!cols'][base[0] + k].wch = w;
+          ws['!cols'][b[0] + k].wch = w;
+        }
+      }
+    }
+    return ws;
+  };
+
   function blockSheet(leftHead, rightHead, left, right) {
     const aoa = [['（中国出发国外）', B, B, B, B, B, B, B, '国外回国']];
     aoa.push([...leftHead, B, ...rightHead]);
@@ -5092,7 +5222,7 @@ function exportXlsx() {
       const a = left[i], b = right[i];
       aoa.push([...(a ? a : leftHead.map(() => '')), B, ...(b ? b : rightHead.map(() => ''))]);
     }
-    return XLSX.utils.aoa_to_sheet(aoa);
+    return makeSheet(aoa, [0]);
   }
   const oL = sortRecs(state.orders.filter(r => r.dir === 'out')).map(r => [r.timeText, r.from, r.to, r.airline, r.note, r.fee, r.contact]);
   const oR = sortRecs(state.orders.filter(r => r.dir === 'in')).map(r => [r.timeText, r.from, r.to, r.airline, r.note, r.fee, r.contact]);
@@ -5107,13 +5237,16 @@ function exportXlsx() {
     ['时间', '出发地', '目的地', '航司', '备注', '联系方式'], pL, pR), '乘客端');
 
   // 成单：按月排版（成单 / 结单 × 出国 / 回国），并附一张明细表供导入回填
-  const headsDoing = ['出发日期', '成单日期', '出发地', '目的地', '宠物方', '乘机人', '报价', '定金', '尾款', '备注'];
-  const headsDone = ['出发日期', '成单日期', '出发地', '目的地', '宠物方', '乘机人', '报价', '定金', '尾款', '结单日期', '备注'];
+  const dealHeads = ['出发日期', '成单日期', '出发地', '目的地', '宠物方', '乘机人', '报价', '成本', '利润', '定金', '尾款', '结单日期', '备注'];
+  const hasMoney = v => String(v == null ? '' : v).trim() !== '';
+  const dealProfit = d => moneyNum(d.price) - moneyNum(d.cost);
   const dealRow = (d, settled) => {
     const o = d.oSnap || {}, p = d.pSnap || {};
     const base = [d.depDate || '', d.dealDate || '', d.from || '', d.to || '', o.contact || '', p.contact || '', d.price || '',
-      ((d.depositAmt || '') + ' ' + (d.deposit || '')).trim(), ((d.balanceAmt || '') + ' ' + (d.balance || '')).trim()];
-    return settled ? base.concat([d.settledAt || '', d.note || '']) : base.concat([d.note || '']);
+      (d.cost || ''), (hasMoney(d.price) || hasMoney(d.cost)) ? dealProfit(d) : '',
+      ((d.depositAmt || '') + ' ' + (d.deposit || '')).trim(), ((d.balanceAmt || '') + ' ' + (d.balance || '')).trim(),
+      settled ? (d.settledAt || '') : ''];
+    return base.concat([d.note || '']);
   };
   const pad = n => new Array(n).fill('');
   const pushTwo = (aoa, title, heads, left, right) => {
@@ -5130,6 +5263,7 @@ function exportXlsx() {
   const depPaid = arr => sumBy(arr, d => d.deposit === '已收' ? moneyNum(d.depositAmt) : 0);
   const balUnpaid = arr => sumBy(arr, d => d.balance !== '已收' ? moneyNum(d.balanceAmt) : 0);
   const balPaid = arr => sumBy(arr, d => d.balance === '已收' ? moneyNum(d.balanceAmt) : 0);
+  const profitSum = arr => sumBy(arr, d => (hasMoney(d.price) || hasMoney(d.cost)) ? dealProfit(d) : 0);
   const monthMap = {};
   state.deals.forEach(d => {
     if (dealStatus(d) === '进行中') {
@@ -5149,9 +5283,9 @@ function exportXlsx() {
     const lS = g.done.filter(d => dirText(d) === '出国').map(d => dealRow(d, true));
     const rS = g.done.filter(d => dirText(d) === '回国').map(d => dealRow(d, true));
     const aoa = [[dealMonthLabel(m) + ' 成单 / 结单'], []];
-    pushTwo(aoa, '成单（进行中）· 共 ' + g.doing.length + ' 笔 · 已收定金 ' + fmtMoney(depPaid(g.doing)) + ' · 待收尾款 ' + fmtMoney(balUnpaid(g.doing)), headsDoing, lD, rD);
-    pushTwo(aoa, '结单（已完成）· 共 ' + g.done.length + ' 笔 · 已收定金 ' + fmtMoney(depPaid(g.done)) + ' · 已收尾款 ' + fmtMoney(balPaid(g.done)), headsDone, lS, rS);
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), dealMonthLabel(m));
+    pushTwo(aoa, '成单（进行中）· 共 ' + g.doing.length + ' 笔 · 已收定金 ' + fmtMoney(depPaid(g.doing)) + ' · 待收尾款 ' + fmtMoney(balUnpaid(g.doing)) + ' · 利润合计 ' + fmtMoney(profitSum(g.doing)), dealHeads, lD, rD);
+    pushTwo(aoa, '结单（已完成）· 共 ' + g.done.length + ' 笔 · 已收定金 ' + fmtMoney(depPaid(g.done)) + ' · 已收尾款 ' + fmtMoney(balPaid(g.done)) + ' · 利润合计 ' + fmtMoney(profitSum(g.done)), dealHeads, lS, rS);
+    XLSX.utils.book_append_sheet(wb, makeSheet(aoa), dealMonthLabel(m));
   });
 
   // 明细表：保留原表头，方便再次导入回填
@@ -5160,7 +5294,7 @@ function exportXlsx() {
     const o = d.oSnap || {}, p = d.pSnap || {};
     dealAoa.push([d.dealDate || '', dirText(d), d.depDate || '', d.from || '', d.to || '', o.contact || '', p.contact || '', d.price || '', d.cost || '', d.depositAmt || '', d.deposit || '', d.balanceAmt || '', d.balance || '', d.note || '', d.settledAt || '']);
   });
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(dealAoa), '成单明细');
+  XLSX.utils.book_append_sheet(wb, makeSheet(dealAoa), '成单明细');
 
   XLSX.writeFile(wb, '宠物托运台账_' + todayStr() + '.xlsx');
   toast('已导出台账（含按月成单 / 结单）');
@@ -5431,12 +5565,25 @@ function bindEvents() {
   document.getElementById('btnGenText').onclick = buildText;
   const toggleTopN = () => { document.getElementById('bcTopN').style.display = document.getElementById('bcMode').value === 'pick' ? '' : 'none'; };
   toggleTopN();
-  document.getElementById('bcMode').onchange = () => { toggleTopN(); if (document.getElementById('bcText').value.trim()) buildText(); };
+  updatePickBtn();
+  document.getElementById('btnPickBc').onclick = openBroadcastPicker;
+  document.getElementById('bcMode').onchange = () => {
+    toggleTopN();
+    updatePickBtn();
+    if (document.getElementById('bcMode').value === 'custom' && !pickedBroadcastIds(audienceKind()).length) {
+      buildText();
+      openBroadcastPicker();
+      return;
+    }
+    if (document.getElementById('bcText').value.trim()) buildText();
+  };
   document.getElementById('bcTopN').onchange = () => { if (document.getElementById('bcText').value.trim()) buildText(); };
   document.querySelectorAll('input[name=aud]').forEach(r => r.onchange = () => {
     document.getElementById('bcSplitDir').checked = false;
     document.getElementById('bcText').value = '';
     clearImages();
+    updatePickBtn();
+    if (document.getElementById('bcMode').value === 'custom') buildText();
   });
   document.querySelectorAll('#bcSplitDir,#bcValidOnly,#bcUseNote,#bcHeader').forEach(el => el.onchange = () => {
     if (document.getElementById('bcText').value.trim()) buildText();
