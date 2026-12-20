@@ -230,6 +230,23 @@
   .grid2 .full { grid-column: span 3; }
   .field-hint { grid-column: 2 / -1; font-size: 12px; color: var(--muted); margin-top: -4px; }
   .field-hint.warn { color: var(--warn); }
+  /* 成单输入框下拉：点击输入框展开，输入时筛选，不依赖浏览器 datalist */
+  .combo { position: relative; min-width: 0; }
+  .combo > input { width: 100%; box-sizing: border-box; padding-right: 30px; }
+  .combo::after {
+    content: ""; position: absolute; right: 12px; top: 50%; width: 7px; height: 7px;
+    border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+    transform: translateY(-70%) rotate(45deg); pointer-events: none;
+  }
+  .combo-list {
+    display: none; position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 120;
+    max-height: 220px; overflow: auto; padding: 4px; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-md);
+  }
+  .combo-list.open { display: block; }
+  .combo-item { padding: 8px 10px; border-radius: 7px; font-size: 13px; line-height: 1.5; cursor: pointer; }
+  .combo-item:hover, .combo-item.active { background: var(--brand-soft); color: var(--brand-strong); }
+  .combo-empty { padding: 12px 10px; color: var(--muted); font-size: 12px; }
   /* ===== 弹窗 ===== */
   .modal-bg {
     position: fixed; inset: 0; background: rgba(15, 23, 38, .5); display: none;
@@ -249,6 +266,16 @@
   .hint { color: var(--muted); font-size: 12px; line-height: 1.7; }
   .hint b { color: var(--text-2); }
   .hint.warn { color: var(--warn); }
+  /* ===== AI 整理高意向结果 ===== */
+  .ai-result { border: 1px solid var(--line-soft); border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; background: var(--surface); font-size: 13px; line-height: 1.7; }
+  .ai-result h4 { margin: 0 0 8px; font-size: 14px; color: var(--brand); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ai-result .ai-row { padding: 8px 0; border-top: 1px dashed var(--line-soft); }
+  .ai-result .ai-row:first-of-type { border-top: 0; }
+  .ai-result .ai-main { font-weight: 600; color: var(--text-2); }
+  .ai-result .ai-why { color: var(--muted); font-size: 12px; }
+  .ai-result .ai-act { display: inline-block; margin-top: 2px; color: var(--brand-strong); font-size: 12px; }
+  .ai-result .ai-sec { margin-top: 10px; color: var(--muted); font-size: 12px; }
+  .ai-result .ai-cold { color: var(--muted); font-size: 12px; padding-left: 2px; }
   /* ===== 日报 / 周报 ===== */
   .daily-sec { border: 1px solid var(--line-soft); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; background: #fff; }
   .daily-sec h4 { margin: 0 0 8px; font-size: 14px; color: var(--brand); }
@@ -1323,7 +1350,10 @@
         <button class="btn ghost" id="btnPickBc" style="display:none">选择单子</button>
         <label class="chk" data-page-node-id="eyorC2G7qTdXIjAqDacO2z"><input type="checkbox" id="bcHeader" data-page-node-id="tgGItLZbCFxukuMAnpmmGT"> 带抬头</label>
         <button class="btn" id="btnGenText" data-page-node-id="RTowh5fnDnndKikFm7cWBF">生成文案</button>
+        <button class="btn ghost" id="btnAiPick" title="让 AI 从台账 / 匹配池里挑出今天最值得群发的单子">AI 整理高意向</button>
+        <button class="btn ghost" id="btnAiGen" title="让 AI 按已选记录重写文案（不带联系方式）">AI 生成文案</button>
       </div>
+      <div class="ai-result" id="aiPickResult" style="display:none"></div>
       <div class="split" data-page-node-id="tKolOucPHIW5sG8BqgYmuv">
         <div data-page-node-id="cMAzXwbcES010ygdjV9OEN">
           <textarea class="output" id="bcText" placeholder="点击「生成文案」后在此显示，可手动修改…"></textarea>
@@ -1388,7 +1418,7 @@
         <button class="btn ghost" id="btnAddOtherDeal" data-page-node-id="0Pfql4iXwuHuMPmkcwX51U">＋ 其他成单</button>
         <span class="hint" id="dealTodayHint" data-page-node-id="owpAlY7L4DuKd1BXae8yki"></span>
       </div>
-      <p class="hint" style="margin:0 0 4px" data-page-node-id="e2BIxngnTNM4FEsxGtVZVF">成单 = 当月成交且未结单（进行中）；结单 = 当月结单（尾款标记「已收」）。出国 / 回国分开显示。</p>
+      <p class="hint" style="margin:0 0 4px" data-page-node-id="e2BIxngnTNM4FEsxGtVZVF">成单 = 当月成交且未结单（进行中）；结单 = 当月结单（尾款标记「已收」）。中途无法继续的单子，点该行「终止」按钮填写原因即可；异常终止单单独归档，不再提醒待收款。出国 / 回国分开显示。</p>
       <div id="dealsBody" data-page-node-id="FvVTJzJ5n9XDNDqetRGAg8"></div>
     </div>
   </section>
@@ -1445,6 +1475,23 @@
       </p>
     </div>
 
+    <div class="card" id="aiCard">
+      <h3>AI 接口（DeepSeek） <span class="sub">Key 只存本机浏览器，不会写进网页文件</span></h3>
+      <div class="toolbar">
+        <input id="aiBase" placeholder="接口地址（默认 https://api.deepseek.com）" style="min-width:240px;flex:1">
+        <input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 API Key（sk-…）" style="min-width:220px;flex:1">
+        <input id="aiModel" placeholder="模型名（默认 deepseek-chat）" style="width:170px">
+        <button class="btn" id="btnAiTest">测试连接</button>
+        <button class="btn gray" id="btnAiClear">清除 Key</button>
+      </div>
+      <div class="hint" id="aiStatus" style="margin:2px 0 6px"></div>
+      <p class="hint">
+        · Key 只保存在<b>当前浏览器</b>的 localStorage，不进 HTML 文件、不进导出备份 / 自动备份 / GitHub 同步；换电脑或换浏览器要重新粘贴。<br>
+        · 群发页的「AI 整理高意向」「AI 生成文案」用它；两个按钮都只产出文字，<b>不会自动发送</b>，最终仍由你点「复制文案」。<br>
+        · 若提示无法连接，多半是当前浏览器拦截了跨域直连，换 Chrome / Edge 双击打开本页再试；接口地址保持默认即可。
+      </p>
+    </div>
+
     <!-- 自建服务器方案已于 2026-11-09 删除：卡片隐藏，只保留 GitHub 同步 -->
     <div class="card" style="display:none" aria-hidden="true" data-page-node-id="w0xhGjcNDMYzXA5Qpe1iSB">
       <h3 data-page-node-id="eVUNLEF2UcWGAr2uFBoqJL">自建服务器同步（需要自己部署服务器）</h3>
@@ -1470,6 +1517,7 @@
           <option value="order" data-page-node-id="dbguFbh5QAPDjajECcFuba">甲方端（宠物订单，含费用列）</option>
           <option value="pax" data-page-node-id="a7sN9hoxgNhPnueNR3OEIg">乘客端（乘机人行程）</option>
           <option value="deal" data-page-node-id="dmTGN1TLncoHYIr4uH8qix">成单（成交与款项记录）</option>
+          <option value="free" data-page-node-id="dmTGN1TLncoHYIr4uH8qf">微信自由文本（一行一条：城市+只数）</option>
         </select>
         <select id="pasteDir" data-page-node-id="6Iu99dDRwMVuJ7pLiyOgq5">
           <option value="out" data-page-node-id="FlcqV4J66EVJRKAiAaTC1d">出国</option>
@@ -1479,7 +1527,7 @@
         <button class="btn" id="btnPasteImport" data-page-node-id="2yskAJxtnKghfCM48alWOt">解析并追加</button>
       </div>
       <textarea id="pasteArea" style="width:100%;height:170px;font-size:13px;line-height:1.6"
-        placeholder="在 Excel 里选中要导入的单元格 → Ctrl+C 复制 → 粘贴到这里。&#10;可以直接粘贴整块（含「时间/出发地/目的地…」表头，甚至左右两块一起）；没有表头时请取消「自动识别方向」并选择上方的方向。&#10;成单可直接粘贴「导出台账（Excel）」里那张「成单」表的内容。"></textarea>
+        placeholder="Excel：选中单元格 → Ctrl+C → 粘贴到这里（含「时间/出发地/目的地…」表头也可以）。&#10;微信自由文本：把上面的类型切到「微信自由文本」，一行一条粘贴，如「米兰两只」「芝加哥3-4只（急）」。&#10;成单可直接粘贴「导出台账（Excel）」里那张「成单」表的内容。"></textarea>
       <p class="hint" id="pasteHint" data-page-node-id="5Hqt1WPdpzyDPle0KPExL8">列顺序需为：时间 / 出发地 / 目的地 / 航司要求(或航司) / 备注 / 费用(仅甲方端) / 联系方式。</p>
     </div>
 
@@ -1574,13 +1622,14 @@
 <script>
 /* ========================= 基础工具 ========================= */
 /* 版本号：改版时只改这里，发布.bat 会读取它并提示“四份一致” */
-const APP_VERSION = '2026.12.03.2';
+const APP_VERSION = '2026.12.16.1';
 const STORAGE_KEY = 'pet_transport_workbench_v1';
 /* 是否运行在预览窗口的 iframe 里（此时原生文件选择器不可用，会跳到空白页） */
 const EMBEDDED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
 const ORDER_STATUS = ['待匹配', '已联系', '已成交', '已失效'];
 const PAX_STATUS = ['可用', '已安排', '已成交', '失效'];
 const DEP_STATUS = ['未收', '已收'];
+const DEAL_STATUS = ['进行中', '已结单', '异常终止'];
 const TABS = [
   { key: 'order-out', label: '宠物方 · 出国', kind: 'order', dir: 'out' },
   { key: 'order-in',  label: '宠物方 · 回国', kind: 'order', dir: 'in'  },
@@ -1750,6 +1799,7 @@ function cloneData(v) {
 function dealSig(d) {
   return [d.id, d.dealDate, d.depDate, d.dir, d.from, d.to, d.price, d.cost,
     d.deposit, d.depositAmt, d.balance, d.balanceAmt, d.note, d.settledAt,
+    d.status, d.terminatedAt, d.terminateReason,
     (d.oSnap || {}).contact, (d.pSnap || {}).contact].join('~');
 }
 function otherDealSig(d) {
@@ -2636,6 +2686,356 @@ function closeModal() {
   document.getElementById('modalBg').classList.remove('active');
 }
 
+/* ========================= AI 接口（DeepSeek · 浏览器直连） =========================
+   Key 只存在 localStorage 的独立键里：不进 HTML 源码、不进导出备份 / 自动备份 / GitHub Gist。
+   调用走 OpenAI 兼容的 /chat/completions，Bearer 认证。 */
+const AI_CFG_KEY = 'pet_ai_cfg';
+const AI_DEFAULT_BASE = 'https://api.deepseek.com';
+const AI_DEFAULT_MODEL = 'deepseek-chat';
+const AI_MAX_ROWS = 80;          // 送给模型的候选行上限，避免记录一多就超 token
+let aiBusy = false;
+
+function aiCfg() {
+  let d = {};
+  try { d = JSON.parse(localStorage.getItem(AI_CFG_KEY) || '{}') || {}; } catch (e) {}
+  return {
+    base: String(d.base || AI_DEFAULT_BASE).trim() || AI_DEFAULT_BASE,
+    model: String(d.model || AI_DEFAULT_MODEL).trim() || AI_DEFAULT_MODEL,
+    key: String(d.key || '').trim()
+  };
+}
+function aiVal(id) {
+  const el = document.getElementById(id);
+  return el ? el.value.trim() : '';
+}
+function aiSaveCfg() {
+  const cfg = {
+    base: aiVal('aiBase') || AI_DEFAULT_BASE,
+    model: aiVal('aiModel') || AI_DEFAULT_MODEL,
+    key: aiVal('aiKey')
+  };
+  try { localStorage.setItem(AI_CFG_KEY, JSON.stringify(cfg)); } catch (e) {}
+  aiMsg();
+  return cfg;
+}
+function aiMsg(html, warn) {
+  const el = document.getElementById('aiStatus');
+  if (!el) return;
+  if (html) { el.className = 'hint' + (warn ? ' warn' : ''); el.innerHTML = html; return; }
+  const cfg = aiCfg();
+  el.className = 'hint';
+  el.innerHTML = cfg.key
+    ? '已保存 Key（只在本机浏览器）· 模型 <b>' + esc(cfg.model) + '</b>'
+    : '还没填写 API Key：粘贴后点「测试连接」。';
+}
+function aiInitUI() {
+  const cfg = aiCfg();
+  const base = document.getElementById('aiBase');
+  const model = document.getElementById('aiModel');
+  const key = document.getElementById('aiKey');
+  if (base) base.value = cfg.base;
+  if (model) model.value = cfg.model;
+  if (key) key.value = cfg.key;
+  aiMsg();
+}
+function aiClearKey() {
+  try { localStorage.removeItem(AI_CFG_KEY); } catch (e) {}
+  const k = document.getElementById('aiKey');
+  if (k) k.value = '';
+  aiMsg('已清除本机保存的 Key（接口地址与模型名保留）。', true);
+  toast('已清除 AI Key');
+}
+function aiEndpoint(base) {
+  const b = String(base || AI_DEFAULT_BASE).replace(/\/+$/, '');
+  return /\/chat\/completions$/i.test(b) ? b : b + '/chat/completions';
+}
+function aiHttpError(status, j) {
+  const m = (j && j.error && (j.error.message || j.error)) || '';
+  if (status === 401) return 'API Key 无效或已失效（401）' + (m ? '：' + m : '');
+  if (status === 402) return '账户余额不足（402）' + (m ? '：' + m : '');
+  if (status === 429) return '请求太频繁或额度用尽（429），稍等再试' + (m ? '：' + m : '');
+  if (status === 400) return '请求被拒绝（400）' + (m ? '：' + m : '') + '。请确认模型名是否正确';
+  return '接口返回错误（HTTP ' + status + '）' + (m ? '：' + m : '');
+}
+async function aiChat(messages, opts) {
+  const cfg = aiCfg();
+  if (!cfg.key) throw new Error('还没填写 API Key：请到「数据 → AI 接口」粘贴 Key 后点「测试连接」');
+  const opt = opts || {};
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opt.timeout || 60000);
+  let r;
+  try {
+    r = await fetch(aiEndpoint(cfg.base), {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
+      body: JSON.stringify(Object.assign({
+        model: cfg.model, messages: messages, stream: false, temperature: 0.3
+      }, opt.body || {}))
+    });
+  } catch (e) {
+    const aborted = e && e.name === 'AbortError';
+    throw new Error(aborted
+      ? '请求超时（' + Math.round((opt.timeout || 60000) / 1000) + ' 秒）：网络太慢或接口无响应'
+      : '无法连接接口（多为浏览器跨域或网络被拦）：' + ((e && e.message) || e) +
+        '。可换 Chrome / Edge 直接双击打开本页；接口地址建议用 ' + AI_DEFAULT_BASE);
+  } finally {
+    clearTimeout(timer);
+  }
+  const txt = await r.text();
+  let j = null;
+  try { j = JSON.parse(txt); } catch (e) {}
+  if (!r.ok) throw new Error(aiHttpError(r.status, j));
+  const content = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+  if (!content) throw new Error('接口返回格式不正确：没有拿到正文');
+  return String(content).trim();
+}
+async function aiTest() {
+  const cfg = aiSaveCfg();
+  if (!cfg.key) { aiMsg('先粘贴 API Key，再点「测试连接」。', true); toast('请先填写 API Key'); return; }
+  const btn = document.getElementById('btnAiTest');
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '测试中…'; }
+  aiMsg('正在连接 ' + esc(aiEndpoint(cfg.base)) + ' …');
+  const t0 = Date.now();
+  try {
+    const out = await aiChat([{ role: 'user', content: '只回复两个字：可用' }], { timeout: 30000, body: { max_tokens: 8 } });
+    aiMsg('连接成功（' + Math.round((Date.now() - t0) / 1000) + ' 秒）· 模型 <b>' + esc(cfg.model) +
+      '</b> 回复：' + esc(out.slice(0, 40)));
+    toast('AI 连接正常');
+  } catch (e) {
+    aiMsg('连接失败：' + esc(e.message), true);
+    toast('连接失败：' + e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = old; }
+  }
+}
+function aiSetBusy(on, activeId) {
+  aiBusy = on;
+  ['btnAiPick', 'btnAiGen'].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) b.disabled = on;
+  });
+  const b = document.getElementById(activeId);
+  if (!b) return;
+  if (on) { b.dataset.oldLabel = b.textContent; b.textContent = 'AI 处理中…'; }
+  else if (b.dataset.oldLabel) { b.textContent = b.dataset.oldLabel; delete b.dataset.oldLabel; }
+}
+function aiNeedKey() {
+  if (aiCfg().key) return true;
+  aiMsg('还没填写 API Key：到「数据 → AI 接口」粘贴后点「测试连接」。', true);
+  toast('请先到「数据 → AI 接口」填写 Key');
+  return false;
+}
+function aiFreshTag(rec) {
+  const f = freshLevel(rec);
+  return { level: f.level, text: f.level === 'fresh' ? '新鲜' : f.level === 'warn' ? '待确认' : '已凉', days: f.days };
+}
+function aiPotentialRows(kind) {
+  const arr = (kind === 'order' ? state.orders : state.passengers).filter(r => isActive(r, kind));
+  const scored = arr.map((r, i) => ({ r: r, i: i, p: matchPotential(r, kind) }));
+  scored.sort((a, b) => (b.p - a.p) || (a.i - b.i));
+  return scored;
+}
+function aiRowLine(kind, r, p) {
+  const f = aiFreshTag(r);
+  return [
+    r.id, dirLabel(r.dir), r.timeText || '-', r.from || '国内', r.to || '-',
+    r.airline || '-', r.note || '-', kind === 'order' ? (r.fee || '-') : '-',
+    r.status || '-', r.confirmedAt || '无', Number(p).toFixed(2),
+    f.level + '/' + (isFinite(f.days) ? f.days + '天' : '?')
+  ].join('|');
+}
+function aiParseJson(txt) {
+  let s = String(txt || '').trim();
+  s = s.replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/, '').trim();
+  const i = s.indexOf('{'), j = s.lastIndexOf('}');
+  if (i >= 0 && j > i) s = s.slice(i, j + 1);
+  try { return JSON.parse(s); } catch (e) {}
+  throw new Error('AI 返回的不是有效 JSON，可直接再点一次重试');
+}
+function aiRenderPickResult(opt) {
+  const box = document.getElementById('aiPickResult');
+  if (!box) return;
+  const picks = opt.picks, cold = opt.cold;
+  const rowsHtml = picks.map(x => {
+    const r = opt.recsById[x.id];
+    const f = aiFreshTag(r);
+    const tagCls = f.level === 'fresh' ? '' : f.level === 'warn' ? 'warn' : 'dead';
+    return '<div class="ai-row">' +
+      '<div class="ai-main">' + esc(buildLine(opt.kind, r)) +
+      ' <span class="tag ' + tagCls + '">' + esc(f.text) + '</span></div>' +
+      (x.why ? '<div class="ai-why">为什么：' + esc(x.why) + '</div>' : '') +
+      (x.action ? '<div class="ai-act">下一步：' + esc(x.action) + '</div>' : '') +
+      '</div>';
+  }).join('');
+  const coldHtml = cold.length
+    ? '<div class="ai-sec">建议暂缓（' + cold.length + ' 条）</div>' + cold.map(x => {
+        const r = opt.recsById[x.id];
+        return '<div class="ai-cold">· ' + esc(buildLine(opt.kind, r)) + (x.why ? '　—　' + esc(x.why) : '') + '</div>';
+      }).join('')
+    : '';
+  box.innerHTML =
+    '<h4>AI 高意向整理 <span class="tag">已选 ' + picks.length + ' / ' + opt.total + ' 条候选</span></h4>' +
+    (opt.summary ? '<div class="ai-why" style="margin-bottom:6px">' + esc(opt.summary) + '</div>' : '') +
+    (opt.truncated ? '<div class="ai-why">（记录较多，只按匹配潜力取了前 ' + AI_MAX_ROWS + ' 条给 AI 分析）</div>' : '') +
+    (rowsHtml || '<div class="ai-why">这次没有挑出值得发的单子，已保留你原来的选择。</div>') +
+    coldHtml +
+    '<div class="ai-sec">AI 只做挑选和说明，不会自动发送；请核对后点「复制文案」，复制成功才算记入日报。</div>';
+  box.style.display = '';
+}
+async function aiPickHighIntent() {
+  if (aiBusy) return;
+  if (!aiNeedKey()) return;
+  const kind = audienceKind();
+  const isOrder = kind === 'order';
+  const scored = aiPotentialRows(kind);
+  if (!scored.length) { toast('当前' + (isOrder ? '宠物订单' : '乘机人行程') + '里没有可群发的记录'); return; }
+  const candidates = scored.slice(0, AI_MAX_ROWS);
+  const recsById = {};
+  candidates.forEach(x => { recsById[x.r.id] = x.r; });
+  const otherKind = isOrder ? 'pax' : 'order';
+  const others = (otherKind === 'order' ? state.orders : state.passengers)
+    .filter(r => isActive(r, otherKind)).slice(0, 40)
+    .map(r => [dirLabel(r.dir), r.timeText || '-', r.from || '国内', r.to || '-',
+      r.airline || '-', r.note || '-', r.status || '-', freshLevel(r).level].join('|'));
+  const leads = state.matchPool.filter(x => poolStatus(x) === 'active').slice(0, 20)
+    .map(x => [dirLabel(x.dir), x.timeText || '-', x.from || '-', x.to || '-'].join('|'));
+
+  const sys = '你是宠物托运行业的调度助理，熟悉「宠物方订单 ↔ 乘机人行程」的撮合。你的回答必须是严格 JSON，不要 Markdown、不要代码块、不要多余解释。';
+  const user = [
+    '今天是 ' + todayStr() + '。我要把单子群发到微信群，请从 A 组里挑出今天最值得发的记录。',
+    '群发对象：' + (isOrder ? '乘机人（把宠物方订单展示给能带宠物的乘机人）' : '甲方（把乘机人行程展示给有宠物托运需求的甲方）'),
+    '',
+    'A 组（候选，id|方向|时间|出发地|目的地|航司|备注|费用|状态|最后确认|匹配潜力0-1|新鲜度）：',
+    candidates.map(x => aiRowLine(kind, x.r, x.p)).join('\n'),
+    candidates.length < scored.length ? '（A 组记录较多，这里只按匹配潜力给出前 ' + AI_MAX_ROWS + ' 条）' : '',
+    '',
+    'B 组（对面市场的活跃记录，只能参考，不能选）：',
+    others.length ? others.join('\n') : '（无）',
+    '',
+    'C 组（48 小时内有效的匹配池意向线索，只能参考，不能选）：',
+    leads.length ? leads.join('\n') : '（无）',
+    '',
+    '挑选标准：',
+    '1. 优先 匹配潜力高、且和 B/C 组在方向 + 城市 + 时间上能对得上 的记录；',
+    '2. 新鲜度 fresh（7 天内确认）最优先，warn（7-30 天）次之；stale（超过 30 天没确认）一般别选，除非 C 组有明确新线索对得上（此时在 why 里写明「已凉但可用新线索复活」）；',
+    '3. 状态「已联系 / 已安排」但还没成交、潜力仍高的，优先催；',
+    '4. 最多选 20 条，宁缺毋滥；明显不值得发的放进 cold。',
+    '',
+    '只输出这个 JSON 结构：',
+    '{"picks":[{"id":"A组 id 原样","why":"一句为什么选它（对上什么线索/潜力/新鲜度）","action":"今天下一步，如 今天优先发微信 / 先催确认时间 / 报价后等回复"}],"cold":[{"id":"A组 id","why":"为什么先不发（如 已凉、方向对不上）"}],"summary":"一句话总结今天的群发重点"}',
+    'id 必须原样照抄 A 组，不要编造。'
+  ].filter(Boolean).join('\n');
+
+  aiSetBusy(true, 'btnAiPick');
+  aiMsg('AI 正在分析 ' + candidates.length + ' 条候选…');
+  try {
+    const out = await aiChat([{ role: 'system', content: sys }, { role: 'user', content: user }],
+      { timeout: 90000, body: { temperature: 0.2, max_tokens: 1600 } });
+    const data = aiParseJson(out);
+    const seen = {};
+    const picks = (Array.isArray(data.picks) ? data.picks : []).filter(p => {
+      if (!p || !recsById[p.id] || seen[p.id]) return false;
+      seen[p.id] = 1;
+      return true;
+    }).slice(0, 30);
+    const cold = (Array.isArray(data.cold) ? data.cold : []).filter(p => p && recsById[p.id] && !seen[p.id]).slice(0, 20);
+    aiRenderPickResult({
+      picks: picks, cold: cold, kind: kind, recsById: recsById,
+      total: candidates.length, summary: data.summary || '',
+      truncated: candidates.length < scored.length
+    });
+    if (!picks.length) {
+      toast('AI 这次没挑出值得发的单子，已保留原来的选择');
+      aiMsg();
+      return;
+    }
+    ui.bcPicked[kind] = picks.map(p => p.id);
+    document.getElementById('bcMode').value = 'custom';
+    document.getElementById('bcTopN').style.display = 'none';
+    updatePickBtn();
+    clearImages();
+    buildText();
+    aiMsg();
+    toast('AI 已选中 ' + picks.length + ' 条，核对后点「复制文案」');
+  } catch (e) {
+    aiMsg('整理失败：' + esc(e.message), true);
+    toast('整理失败：' + e.message);
+  } finally {
+    aiSetBusy(false, 'btnAiPick');
+  }
+}
+async function aiGenBroadcast() {
+  if (aiBusy) return;
+  if (!aiNeedKey()) return;
+  const kind = audienceKind();
+  const isOrder = kind === 'order';
+  const mode = document.getElementById('bcMode').value;
+  const validOnly = document.getElementById('bcValidOnly').checked;
+  const splitDir = document.getElementById('bcSplitDir').checked;
+  const useHeader = document.getElementById('bcHeader').checked;
+  const useNote = document.getElementById('bcUseNote').checked;
+  const noteTxt = document.getElementById('bcNote').value.trim();
+  let recs = (kind === 'order' ? state.orders : state.passengers).slice();
+  if (validOnly && mode !== 'custom') recs = recs.filter(r => isActive(r, kind));
+  recs = pickBroadcastSet(recs, kind, mode);
+  if (!recs.length) { toast('还没有可发的单子：先选好模式或勾选单子'); return; }
+
+  const lineOf = r => [r.timeText || '-', r.from || '国内', r.to || '-', r.airline || '-',
+    r.note ? '(' + r.note + ')' : '', isOrder ? (r.fee || '') : ''].filter(Boolean).join(' ');
+  const dirs = ['out', 'in'];
+  let dataTxt = '';
+  if (splitDir) {
+    dataTxt = dirs.map(d => {
+      const sub = sortRecs(recs.filter(r => r.dir === d));
+      return sub.length ? '【' + dirLabel(d) + '】\n' + sub.map(lineOf).join('\n') : '';
+    }).filter(Boolean).join('\n\n');
+  } else {
+    dataTxt = sortRecs(recs).map(lineOf).join('\n');
+  }
+
+  const headLine = (isOrder ? '甲方端' : '乘客端') + ' · ' + modeLabel(mode) + '（' + cnDate(todayStr()) + '）';
+  const sys = '你是宠物托运行业的群发文案写手，只输出可以直接粘贴到微信群的正文，不解释、不寒暄。';
+  const user = [
+    '把下面 ' + recs.length + ' 条记录改写成「电报体」群发文案（一行一条，信息密度优先）。',
+    '',
+    '原始记录：',
+    dataTxt,
+    '',
+    '硬性要求：',
+    '1. 每条一行，顺序：时间 出发地 目的地 航司 备注 费用（没有的项省略，不要留空位或占位符）；',
+    '2. 备注必须用圆括号包住，保留原备注里的关键信息；',
+    '3. 绝对不要出现任何联系方式、姓名、微信号、手机号，也不要写「联系方式私聊」这类话；',
+    '4. 不要序号、不要开场白、不要结尾寒暄、不要 Markdown、不要代码块、不要解释；不要编造原文没有的信息；',
+    '5. 保持我给的顺序，一行一条，不要合并或拆分。',
+    useHeader ? '6. 第一行写标题：' + headLine : '',
+    splitDir ? '7. 按方向分段：先【出国】段再【回国】段，每段第一行写方向标题，段与段之间空一行；不要在记录行里再加方向。' : '',
+    (useNote && noteTxt) ? '8. 文案末尾空一行，输出「此外」两个字的单独一行，再输出：' + noteTxt : '',
+    '',
+    '只输出文案正文。'
+  ].filter(Boolean).join('\n');
+
+  aiSetBusy(true, 'btnAiGen');
+  aiMsg('AI 正在按 ' + recs.length + ' 条记录生成文案…');
+  try {
+    const out = await aiChat([{ role: 'system', content: sys }, { role: 'user', content: user }],
+      { timeout: 90000, body: { temperature: 0.4, max_tokens: 2000 } });
+    const clean = out.replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/, '').trim();
+    if (!clean) throw new Error('AI 返回了空文案，可再点一次重试');
+    document.getElementById('bcText').value = clean;
+    ui.lastBcCount = recs.length;
+    document.getElementById('bcCount').textContent = '共 ' + recs.length + ' 条 · AI 文案';
+    aiMsg();
+    toast('AI 文案已生成，确认无误后点「复制文案」');
+  } catch (e) {
+    aiMsg('生成失败：' + esc(e.message), true);
+    toast('生成失败：' + e.message);
+  } finally {
+    aiSetBusy(false, 'btnAiGen');
+  }
+}
+
 /* ========================= 群发生成 ========================= */
 function audienceKind() {
   return document.querySelector('input[name=aud]:checked').value === 'carrier' ? 'order' : 'pax';
@@ -3270,8 +3670,8 @@ function dailySummary() {
     pendingMatch: state.orders.filter(r => r.status === '待匹配').length,
     stale: state.orders.filter(r => isActive(r, 'order') && freshLevel(r).level === 'stale').length +
       state.passengers.filter(r => isActive(r, 'pax') && freshLevel(r).level === 'stale').length,
-    depositUnpaid: state.deals.filter(d => d.deposit !== '已收').length,
-    balanceUnpaid: state.deals.filter(d => d.balance !== '已收').length,
+    depositUnpaid: state.deals.filter(d => dealStatus(d) !== '异常终止' && d.deposit !== '已收').length,
+    balanceUnpaid: state.deals.filter(d => dealStatus(d) !== '异常终止' && d.balance !== '已收').length,
   };
 }
 function lineOf(r) {
@@ -3378,9 +3778,10 @@ function reportData(key) {
 }
 function reportText(d) {
   const pct = x => (x * 100).toFixed(0) + '%';
+  const terminatedN = d.deals.filter(x => dealStatus(x) === '异常终止').length;
   const L = ['【' + d.range.label + ' 经营报表】'];
   L.push('新增需求：宠物订单 ' + d.orders.length + ' 条，乘机人 ' + d.pax.length + ' 条');
-  L.push('成单 ' + d.deals.length + ' 笔，成交额 ' + d.price + '，成本 ' + d.cost + '，毛利 ' + d.gross + '，成立率 ' + pct(d.conv));
+  L.push('成单 ' + d.deals.length + ' 笔' + (terminatedN ? '（其中异常终止 ' + terminatedN + ' 笔）' : '') + '，成交额 ' + d.price + '，成本 ' + d.cost + '，毛利 ' + d.gross + '，成立率 ' + pct(d.conv));
   const hot = d.routeList.slice().sort((a, b) => (b.need - a.need) || (b.deals - a.deals)).slice(0, 5);
   if (hot.length) L.push('热门航线：' + hot.map(x => x.route + '（' + x.need + '需求/' + x.deals + '单）').join('　'));
   const best = d.routeList.slice().sort((a, b) => (b.deals - a.deals) || (b.gross - a.gross)).filter(x => x.deals > 0).slice(0, 5);
@@ -3395,6 +3796,7 @@ function renderReport() {
   const key = ui.reportRange || 'week';
   document.querySelectorAll('#reportRange button').forEach(b => b.classList.toggle('active', b.dataset.r === key));
   const d = reportData(key);
+  const terminatedN = d.deals.filter(x => dealStatus(x) === '异常终止').length;
   document.getElementById('reportPeriod').textContent = d.range.label + '　｜　需求按录入时间统计，成单按成交日统计';
   const pct = x => (x * 100).toFixed(0) + '%';
   const num = x => x ? x.toLocaleString('zh-CN') : '0';
@@ -3403,6 +3805,26 @@ function renderReport() {
   const hv = d.routeList.filter(x => x.need >= 2 && x.deals > 0).sort((a, b) => (b.conv - a.conv) || (b.deals - a.deals)).slice(0, 10);
   const air = d.airList.slice().sort((a, b) => b.need - a.need).slice(0, 10);
   const emptyRow = n => `<tr><td colspan="${n}" class="muted" style="padding:18px;text-align:center">本期无数据</td></tr>`;
+  /* 本期成单明细：按成交日统计，单独成表，便于看清成单 / 结单归属 */
+  const dealList = d.deals.slice().sort((a, b) => (b.dealDate || '').localeCompare(a.dealDate || ''));
+  const doneInRange = dealList.filter(x => dealStatus(x) === '已结单' && x.settledAt && inRangeStr(x.settledAt, d.range)).length;
+  const terminatedInRange = dealList.filter(x => dealStatus(x) === '异常终止' && x.terminatedAt && inRangeStr(x.terminatedAt, d.range)).length;
+  const dealTable = dealList.length ? dealList.map(x => {
+    const o = dealOrder(x), p = dealPax(x);
+    const px = moneyNum(x.price), cx = moneyNum(x.cost);
+    return `<tr>
+      <td>${esc(x.dealDate || '-')}</td>
+      <td>${esc(dirText(x))}　${esc(dealRoute(x))}</td>
+      <td>${esc((o && o.contact) || '-')}</td>
+      <td>${esc((p && p.contact) || '-')}</td>
+      <td>${num(px)}</td>
+      <td>${num(cx)}</td>
+      <td>${num(px - cx)}</td>
+      <td>${dealStatus(x) === '异常终止'
+        ? `<span class="tag dead">异常终止</span> ${esc(x.terminatedAt || '-')}${x.terminateReason ? `<div class="muted" style="font-size:11px">${esc(x.terminateReason)}</div>` : ''}`
+        : (x.settledAt ? esc(x.settledAt) : '<span class="muted">未结单</span>')}</td>
+    </tr>`;
+  }).join('') : emptyRow(8);
   document.getElementById('reportBody').innerHTML = `
     <div class="daily-sec">
       <h4>本期概览</h4>
@@ -3410,12 +3832,20 @@ function renderReport() {
         <span><b>${d.orders.length}</b>条新宠物订单</span>
         <span><b>${d.pax.length}</b>条新乘机人</span>
         <span><b>${d.deals.length}</b>笔成单</span>
+        ${terminatedN ? `<span><b>${terminatedN}</b>笔异常终止</span>` : ''}
         <span><b>${pct(d.conv)}</b>成立率</span>
         <span><b>${num(d.price)}</b>成交额</span>
         <span><b>${num(d.cost)}</b>成本</span>
         <span><b>${num(d.gross)}</b>毛利</span>
       </div>
-      <p class="hint">成立率 = 成单数 ÷ max(宠物订单数, 乘机人数)，最高按 100% 显示。毛利 = 收款 − 成本，仅统计本期成单。</p>
+      <p class="hint">成立率 = 成单数 ÷ max(宠物订单数, 乘机人数)，最高按 100% 显示。毛利 = 收款 − 成本，仅统计本期成单。成单按成交日统计，与是否本期结单无关。</p>
+    </div>
+    <div class="daily-sec">
+      <h4>本期成单明细（共 ${dealList.length} 笔 · 其中本期已结单 ${doneInRange} 笔 · 异常终止 ${terminatedInRange} 笔）</h4>
+      <div class="wrap-table"><table>
+        <thead><tr><th>成交日</th><th>行程</th><th>宠物方</th><th>乘机人</th><th>报价</th><th>成本</th><th>毛利</th><th>结单 / 终止日期</th></tr></thead>
+        <tbody>${dealTable}</tbody>
+      </table></div>
     </div>
     <div class="daily-sec">
       <h4>热门航线 · 按需求单数（Top 10）</h4>
@@ -3690,7 +4120,10 @@ function poolToDeal(x) {
 function dealOrder(d) { return d.oSnap || state.orders.find(x => x.id === d.orderId) || null; }
 function dealPax(d) { return d.pSnap || state.passengers.find(x => x.id === d.paxId) || null; }
 function dealRoute(d) { return (d.from || (dealOrder(d) || {}).from || '国内') + ' → ' + (d.to || (dealOrder(d) || {}).to || '-'); }
-function dealStatus(d) { return d.balance === '已收' ? '已结单' : '进行中'; }
+function dealStatus(d) {
+  if (d.status === '异常终止' || d.status === '已终止') return '异常终止';
+  return d.balance === '已收' ? '已结单' : '进行中';
+}
 function dirText(d) {
   const o = d.oSnap || {}, p = d.pSnap || {};
   const dir = d.dir || o.dir || p.dir || 'out';
@@ -3720,7 +4153,7 @@ function dealDepKey(d) {
 
 /* ========================= 成单资料：上传文件 + 保存到本机文件夹 =========================
    路径：桌面\宠物托运工作台\成单\<成交月份>月成单\<出发时间 行程 宠物方 乘机人>\
-   尾款已收（已结单）时，整个文件夹移到 结单\<成交月份>月结单\ 下。
+   尾款已收（已结单）或异常终止时，整个文件夹移到 结单\<成交月份>月结单\ 下。
    浏览器不能直接写绝对路径，所以首次会让用户选一次「宠物托运工作台」文件夹，
    句柄记在 IndexedDB 里，之后自动建月目录与单子目录。 */
 const FS_DB = 'pet_workbench_fs', FS_STORE = 'kv', FS_ROOT_KEY = 'dealRoot';
@@ -3804,10 +4237,10 @@ function dealFolderName(d) {
   return [time, route, safeName(o.contact || '宠物方'), safeName(p.contact || '乘机人')].join(' ');
 }
 function dealFolderInfo(d) {
-  const settled = dealStatus(d) === '已结单';
+  const closed = dealStatus(d) !== '进行中';
   const mk = String(d.dealDate || todayStr()).match(/^\d{4}-(\d{2})/);
   const month = (mk ? +mk[1] : new Date().getMonth() + 1) + '月';
-  const rootName = settled ? '结单' : '成单';
+  const rootName = closed ? '结单' : '成单';
   return { rootName, monthDir: month + rootName, folder: dealFolderName(d) };
 }
 function dealFolderRel(d) {
@@ -4359,6 +4792,7 @@ function openDealCollection(d, kind) {
 function dealMonthKey(v) { const m = String(v || '').match(/(\d{4})-(\d{2})/); return m ? m[1] + '-' + m[2] : ''; }
 function dealMonthLabel(ym) { const m = String(ym || '').match(/(\d{4})-(\d{2})/); return m ? m[1] + '年' + Number(m[2]) + '月' : '未填日期'; }
 function dealDoneMonth(d) { return dealStatus(d) === '已结单' ? dealMonthKey(d.settledAt || d.dealDate) : ''; }
+function dealTerminatedMonth(d) { return dealStatus(d) === '异常终止' ? dealMonthKey(d.terminatedAt || d.dealDate) : ''; }
 function fmtMoney(n) { return (n || 0).toLocaleString('zh-CN'); }
 function moneyCell(amt, st) {
   const a = esc(amt) ? esc(amt) : '<span class="muted">-</span>';
@@ -4382,6 +4816,46 @@ function dropDealBlobs(d) {
   } catch (e) {}
 }
 
+/* 列表里一键终止：填原因后转为「异常终止」，已收的定金 / 尾款记录保留 */
+function openTerminateDeal(d) {
+  const modal = document.getElementById('modal');
+  const quick = ['乘机人临时取消', '宠物方临时取消', '航司政策变化', '航班取消 / 改期', '检疫或证件问题'];
+  modal.innerHTML = `
+    <h3>异常终止 <span class="sub">${esc(dealRoute(d))}</span></h3>
+    <p class="hint">终止后这笔单子会移到「异常终止」分区，不再计入进行中和待收尾款；已收的定金 / 尾款记录会保留。</p>
+    <div class="grid2">
+      <label>终止日期</label><input data-n="terminatedAt" type="date" value="${todayStr()}">
+      <label>终止原因</label><input data-n="terminateReason" type="text" placeholder="填写终止原因，如：乘机人临时取消">
+    </div>
+    <div class="toolbar" style="margin-top:10px">
+      ${quick.map(r => `<button class="btn sm ghost" data-reason="${esc(r)}">${esc(r)}</button>`).join('')}
+    </div>
+    <div class="footer">
+      <span style="flex:1"></span>
+      <button class="btn gray" id="formCancel">取消</button>
+      <button class="btn danger" id="formTerminate">确认终止</button>
+    </div>`;
+  document.getElementById('modalBg').classList.add('active');
+  document.getElementById('formCancel').onclick = closeModal;
+  const reasonInput = modal.querySelector('[data-n="terminateReason"]');
+  reasonInput.focus();
+  modal.querySelectorAll('[data-reason]').forEach(b => {
+    b.onclick = () => { reasonInput.value = b.dataset.reason; reasonInput.focus(); };
+  });
+  document.getElementById('formTerminate').onclick = () => {
+    const reason = reasonInput.value.trim();
+    if (!reason) { toast('请填写终止原因'); reasonInput.focus(); return; }
+    d.status = '异常终止';
+    d.terminatedAt = modal.querySelector('[data-n="terminatedAt"]').value || todayStr();
+    d.terminateReason = reason;
+    delete d.settledAt;
+    closeModal();
+    afterChange();
+    tryMoveDealFolder(d);
+    toast('已标记为异常终止');
+  };
+}
+
 function renderDeals() {
   const body = document.getElementById('dealsBody');
   if (!body) return;
@@ -4392,11 +4866,12 @@ function renderDeals() {
   state.deals.forEach(d => {
     const a = dealMonthKey(d.dealDate); if (a) months.add(a);
     const b = dealDoneMonth(d); if (b) months.add(b);
+    const t = dealTerminatedMonth(d); if (t) months.add(t);
   });
   state.otherDeals.forEach(d => {
     const month = dealMonthKey(d.time); if (month) months.add(month);
   });
-  const hasData = m => state.deals.some(d => dealMonthKey(d.dealDate) === m || dealDoneMonth(d) === m)
+  const hasData = m => state.deals.some(d => dealMonthKey(d.dealDate) === m || dealDoneMonth(d) === m || dealTerminatedMonth(d) === m)
     || state.otherDeals.some(d => dealMonthKey(d.time) === m);
   if (!ui.dealMonth || !hasData(ui.dealMonth)) {
     ui.dealMonth = hasData(curM) ? curM : (Array.from(months).sort().pop() || curM);
@@ -4410,8 +4885,9 @@ function renderDeals() {
 
   const todayDealN = state.deals.filter(d => (d.dealDate || '') === todayStr()).length;
   const todayDoneN = state.deals.filter(d => dealStatus(d) === '已结单' && d.settledAt === todayStr()).length;
+  const todayTerminatedN = state.deals.filter(d => dealStatus(d) === '异常终止' && d.terminatedAt === todayStr()).length;
   const hint = document.getElementById('dealTodayHint');
-  if (hint) hint.textContent = '今日成交 ' + todayDealN + ' 笔 · 今日结单 ' + todayDoneN + ' 笔';
+  if (hint) hint.textContent = '今日成交 ' + todayDealN + ' 笔 · 今日结单 ' + todayDoneN + ' 笔 · 今日终止 ' + todayTerminatedN + ' 笔';
 
   const m = ui.dealMonth;
   const doing = state.deals
@@ -4420,11 +4896,14 @@ function renderDeals() {
   const done = state.deals
     .filter(d => dealStatus(d) === '已结单' && dealDoneMonth(d) === m)
     .sort((a, b) => (a.settledAt || '').localeCompare(b.settledAt || '') || (dealDepKey(a) - dealDepKey(b)));
+  const terminated = state.deals
+    .filter(d => dealStatus(d) === '异常终止' && dealTerminatedMonth(d) === m)
+    .sort((a, b) => (a.terminatedAt || '').localeCompare(b.terminatedAt || '') || (dealDepKey(a) - dealDepKey(b)));
 
   const headDoing = '<tr><th>出发日期</th><th>行程</th><th>宠物方</th><th>乘机人</th><th>报价</th><th>收款</th><th>备注</th><th>操作</th></tr>';
   const headDone = headDoing;
 
-  const rowHtml = (d, settled) => {
+  const rowHtml = (d, settled, isTerminated) => {
     const o = dealOrder(d), p = dealPax(d);
     const dm = dealMoney(d);
     const nFiles = (d.files || []).length, nMats = (d.materials || []).length;
@@ -4433,27 +4912,29 @@ function renderDeals() {
     return `<tr>
       <td>${esc(d.depDate || (o || {}).timeText) || '-'}
         <div class="muted" style="font-size:11px">成单 ${esc((d.dealDate || '').slice(5)) || '-'}</div>
-        ${settled ? `<div class="muted" style="font-size:11px">结单 ${esc((d.settledAt || '').slice(5)) || '-'}</div>` : ''}</td>
+        ${settled ? `<div class="muted" style="font-size:11px">结单 ${esc((d.settledAt || '').slice(5)) || '-'}</div>` : ''}
+        ${isTerminated ? `<div class="muted" style="font-size:11px">终止 ${esc((d.terminatedAt || '').slice(5)) || '-'}</div>` : ''}</td>
       <td>${esc(dealRoute(d))}</td>
       <td>${oContact}</td>
       <td>${pContact}</td>
       <td>${esc(d.price) || '-'}${dm.mismatch ? ` <span class="tag warn" title="定金 + 尾款 = ${esc(dm.parts)}，与报价相差 ${esc(Math.abs(dm.diff))}">!</span>` : ''}</td>
       <td><div>定金 ${moneyCell(d.depositAmt, d.deposit)}</div><div>尾款 ${moneyCell(d.balanceAmt, d.balance)}</div></td>
-      <td class="dl-note">${esc(d.note) || '-'}</td>
+      <td class="dl-note">${isTerminated ? `<div><span class="tag dead">异常终止</span> ${esc(d.terminateReason) || '未填原因'}</div>` : ''}${d.note ? `<div>${esc(d.note)}</div>` : (isTerminated ? '' : '-')}</td>
       <td><div style="display:flex;gap:4px;flex-wrap:wrap">
         <button class="btn sm ghost" data-act="files" data-id="${d.id}">${nFiles ? '资料 ' + nFiles : '资料'}</button>
-        ${(settled || nMats) ? `<button class="btn sm ghost" data-act="materials" data-id="${d.id}">${nMats ? '素材 ' + nMats : '素材'}</button>` : ''}
+        ${(settled || isTerminated || nMats) ? `<button class="btn sm ghost" data-act="materials" data-id="${d.id}">${nMats ? '素材 ' + nMats : '素材'}</button>` : ''}
+        ${(!settled && !isTerminated) ? `<button class="btn sm danger" data-act="terminate" data-id="${d.id}">终止</button>` : ''}
         <button class="btn sm ghost" data-act="edit" data-id="${d.id}">改</button>
         <button class="btn sm danger" data-act="del" data-id="${d.id}">删</button>
       </div></td>
     </tr>`;
   };
 
-  const block = (title, rows, settled) => `<div class="deal-block">
+  const block = (title, rows, settled, isTerminated) => `<div class="deal-block">
       <div class="deal-block-title">${title} · ${rows.length} 笔</div>
       ${rows.length
         ? `<div class="wrap-table"><table><thead>${settled ? headDone : headDoing}</thead>
-      <tbody>${rows.map(d => rowHtml(d, settled)).join('')}</tbody></table></div>`
+      <tbody>${rows.map(d => rowHtml(d, settled, isTerminated)).join('')}</tbody></table></div>`
         : '<div class="muted" style="padding:12px">无</div>'}
     </div>`;
 
@@ -4495,6 +4976,14 @@ function renderDeals() {
       </div>
     </div>
     <div class="deal-sec">
+      <div class="deal-sec-head"><span class="deal-sec-title">异常终止 · 已结束</span>
+        <span class="hint">本月终止 ${terminated.length} 笔 · 已收定金 ¥${fmtMoney(depPaid(terminated))} · 已收尾款 ¥${fmtMoney(balPaid(terminated))} · 不再计入待收</span></div>
+      <div class="deal-grid">
+        ${block('出国', terminated.filter(d => dirText(d) === '出国'), false, true)}
+        ${block('回国', terminated.filter(d => dirText(d) === '回国'), false, true)}
+      </div>
+    </div>
+    <div class="deal-sec">
       <div class="deal-sec-head"><span class="deal-sec-title">其他成单 · 物品帮带</span>
         <span class="hint">本月 ${others.length} 笔</span></div>
       <div class="wrap-table"><table>
@@ -4509,6 +4998,7 @@ function renderDeals() {
       if (!d) return;
       if (b.dataset.act === 'files') openDealFiles(d);
       else if (b.dataset.act === 'materials') openDealMaterials(d);
+      else if (b.dataset.act === 'terminate') openTerminateDeal(d);
       else if (b.dataset.act === 'edit') openDealForm(d);
       else if (confirm('确定删除这笔成单？（台账里的原记录不会自动恢复，资料 / 素材文件夹不会被删除；删除后可在「数据 → 最近删除」找回）')) {
         addTrash('deal', dealBrief(d), [d]);
@@ -4583,8 +5073,6 @@ function openDealForm(d, prefill, onSaved) {
   // 还在台账里 → 显示可搜索的完整标签；已移出（只剩快照）→ 只显示联系方式
   const oVal = liveO ? orderLabel(liveO) : (curO ? (curO.contact || '') : '');
   const pVal = liveP ? paxLabel(liveP) : (curP ? (curP.contact || '') : '');
-  const oOpts = state.orders.map(o => `<option value="${esc(orderLabel(o))}"></option>`).join('');
-  const pOpts = state.passengers.map(p => `<option value="${esc(paxLabel(p))}"></option>`).join('');
   const v = d || { dealDate: todayStr(), deposit: '未收', balance: '未收' };
   const from = v.from || (curO ? curO.from : '') || '';
   const to = v.to || (curO ? curO.to : '') || '';
@@ -4594,16 +5082,19 @@ function openDealForm(d, prefill, onSaved) {
   const modal = document.getElementById('modal');
   modal.innerHTML = `
     <h3>${d ? '编辑' : '新增'}成单</h3>
-    <p class="hint">「宠物订单 / 乘机人」可从台账里选（输入会自动匹配），也可以直接手打联系方式。选中的记录会<b>从台账移出</b>，并在此保存一份快照；编辑时<b>留空表示保留原快照</b>，不会把原信息清掉。出发日期请填准确的日期。</p>
+    <p class="hint">点击「宠物订单 / 乘机人」输入框即可展开台账记录，输入关键词可筛选，没有的话直接手打联系方式。选中的记录会<b>从台账移出</b>，并在此保存一份快照；编辑时<b>留空表示保留原快照</b>，不会把原信息清掉。出发日期请填准确的日期。</p>
     <div class="grid2">
-      <label>宠物订单</label><input data-n="oText" list="dlOrders" value="${esc(oVal)}" placeholder="输入关键词选择，或手打宠物方联系方式">
-      <label>乘机人</label><input data-n="pText" list="dlPax" value="${esc(pVal)}" placeholder="输入关键词选择，或手打乘机人联系方式">
+      <label>宠物订单</label><div class="combo"><input data-n="oText" id="dealOrderInput" autocomplete="off" value="${esc(oVal)}" placeholder="点击选择，或手打宠物方联系方式"><div class="combo-list" id="dealOrderList" role="listbox"></div></div>
+      <label>乘机人</label><div class="combo"><input data-n="pText" id="dealPaxInput" autocomplete="off" value="${esc(pVal)}" placeholder="点击选择，或手打乘机人联系方式"><div class="combo-list" id="dealPaxList" role="listbox"></div></div>
       <label>方向</label><select data-n="dir"><option value="out" ${dir === 'out' ? 'selected' : ''}>出国</option><option value="in" ${dir === 'in' ? 'selected' : ''}>回国</option></select>
       <label>出发日期</label><input data-n="depDate" type="date" value="${esc(depDate)}">
       <label>出发地</label><input data-n="from" type="text" value="${esc(from)}" placeholder="如：上海 / 国内">
       <label>目的地</label><input data-n="to" type="text" value="${esc(to)}" placeholder="如：纽约">
       <label>成交日期</label><input data-n="dealDate" type="date" value="${esc(v.dealDate)}">
+      <label>订单状态</label><select data-n="status">${DEAL_STATUS.map(s => `<option ${s === dealStatus(v) ? 'selected' : ''}>${s}</option>`).join('')}</select>
       <label>结单日期</label><input data-n="settledAt" type="date" value="${esc(v.settledAt || '')}">
+      <label>终止日期</label><input data-n="terminatedAt" type="date" value="${esc(v.terminatedAt || '')}">
+      <label>终止原因</label><input data-n="terminateReason" type="text" value="${esc(v.terminateReason || '')}" placeholder="如：乘机人临时取消 / 航司政策变化">
       <label>收款(宠物方)</label><input data-n="price" type="text" value="${esc(v.price || '')}" placeholder="宠物方付的总价">
       <label>成本(付乘机人)</label><input data-n="cost" type="text" value="${esc(v.cost || '')}" placeholder="付给乘机人的">
       <label>定金金额</label><input data-n="depositAmt" type="text" value="${esc(v.depositAmt || '')}" placeholder="如：1000">
@@ -4613,8 +5104,6 @@ function openDealForm(d, prefill, onSaved) {
       <label>备注</label><input data-n="note" type="text" value="${esc(v.note || '')}">
       <div class="field-hint" id="dealSumHint">定金 + 尾款 应等于报价，不一致时这里会提示。</div>
     </div>
-    <datalist id="dlOrders">${oOpts}</datalist>
-    <datalist id="dlPax">${pOpts}</datalist>
     <div class="footer">
       ${d ? '<button class="btn gray" id="formRestore" style="display:none">还原回台账</button>' : ''}
       <span style="flex:1"></span>
@@ -4623,6 +5112,49 @@ function openDealForm(d, prefill, onSaved) {
     </div>`;
   document.getElementById('modalBg').classList.add('active');
   document.getElementById('formCancel').onclick = closeModal;
+  /* 输入框下拉：点击 / 聚焦就展开，输入即筛选；选中后仍按完整标签匹配台账记录 */
+  const setupDealCombo = (inputId, listId, records, labelFn) => {
+    const input = document.getElementById(inputId);
+    const list = document.getElementById(listId);
+    let view = [], active = -1;
+    const close = () => { list.classList.remove('open'); active = -1; };
+    const mark = () => {
+      list.querySelectorAll('.combo-item').forEach((el, i) => el.classList.toggle('active', i === active));
+      const el = list.querySelectorAll('.combo-item')[active];
+      if (el) el.scrollIntoView({ block: 'nearest' });
+    };
+    const choose = r => { input.value = labelFn(r); close(); };
+    const open = () => {
+      const q = input.value.trim().toLowerCase();
+      view = records.filter(r => !q || labelFn(r).toLowerCase().includes(q)).slice(0, 100);
+      active = -1;
+      list.innerHTML = view.length
+        ? view.map((r, i) => '<div class="combo-item" role="option" data-i="' + i + '">' + esc(labelFn(r)) + '</div>').join('')
+        : '<div class="combo-empty">没有匹配记录，可直接手动输入</div>';
+      list.classList.add('open');
+      list.querySelectorAll('.combo-item').forEach(el => {
+        el.onmousedown = e => { e.preventDefault(); choose(view[+el.dataset.i]); };
+      });
+    };
+    input.addEventListener('focus', open);
+    input.addEventListener('click', open);
+    input.addEventListener('input', open);
+    input.addEventListener('blur', () => setTimeout(close, 100));
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { close(); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!list.classList.contains('open')) open();
+        if (!view.length) return;
+        active = (active + (e.key === 'ArrowDown' ? 1 : -1) + view.length) % view.length;
+        mark();
+      } else if (e.key === 'Enter' && list.classList.contains('open') && active >= 0 && view[active]) {
+        e.preventDefault(); choose(view[active]);
+      }
+    });
+  };
+  setupDealCombo('dealOrderInput', 'dealOrderList', state.orders, orderLabel);
+  setupDealCombo('dealPaxInput', 'dealPaxList', state.passengers, paxLabel);
   // 金额校验：定金 + 尾款 与报价是否一致
   const sumHint = () => {
     const el = document.getElementById('dealSumHint');
@@ -4641,13 +5173,32 @@ function openDealForm(d, prefill, onSaved) {
     if (x) { x.oninput = sumHint; x.onchange = sumHint; }
   });
   sumHint();
-  // 尾款改成「已收」时自动填今天的结单日期，可手动改；改回未收则清空
+  // 订单状态与尾款联动；异常终止不改动实际收款，只停止「进行中 / 待收」统计
+  const statusSel = modal.querySelector('[data-n="status"]');
   const balSel = modal.querySelector('[data-n="balance"]');
   const settledInput = modal.querySelector('[data-n="settledAt"]');
-  balSel.onchange = () => {
-    if (balSel.value === '已收' && !settledInput.value) settledInput.value = todayStr();
-    if (balSel.value !== '已收') settledInput.value = '';
+  const terminatedInput = modal.querySelector('[data-n="terminatedAt"]');
+  const terminateReasonInput = modal.querySelector('[data-n="terminateReason"]');
+  const syncStatusFields = () => {
+    const st = statusSel.value, terminated = st === '异常终止';
+    if (st === '已结单') {
+      balSel.value = '已收';
+      if (!settledInput.value) settledInput.value = todayStr();
+    } else if (st === '进行中') {
+      balSel.value = '未收';
+      settledInput.value = '';
+    }
+    settledInput.disabled = terminated;
+    terminatedInput.disabled = !terminated;
+    terminateReasonInput.disabled = !terminated;
+    if (terminated && !terminatedInput.value) terminatedInput.value = todayStr();
   };
+  statusSel.onchange = syncStatusFields;
+  balSel.onchange = () => {
+    if (statusSel.value !== '异常终止') statusSel.value = balSel.value === '已收' ? '已结单' : '进行中';
+    syncStatusFields();
+  };
+  syncStatusFields();
   // 还原回台账：仅当快照里还留着原始记录 id（老数据可能没有）
   const restorable = !!(d && (
     (d.oSnap && d.oSnap.id && !state.orders.some(x => x.id === d.oSnap.id)) ||
@@ -4678,6 +5229,9 @@ function openDealForm(d, prefill, onSaved) {
     rec.price = data.price; rec.cost = data.cost;
     rec.depositAmt = data.depositAmt; rec.balanceAmt = data.balanceAmt;
     rec.deposit = data.deposit; rec.balance = data.balance; rec.note = data.note;
+    rec.status = data.status === '异常终止' ? '异常终止' : '';
+    if (data.status === '已结单') rec.balance = '已收';
+    else if (data.status === '进行中') rec.balance = '未收';
     rec.from = data.from; rec.to = data.to;
     if (oText) {
       if (oHit) { rec.oSnap = snapshot(oHit); rec.orderId = oHit.id; }
@@ -4693,17 +5247,26 @@ function openDealForm(d, prefill, onSaved) {
     } else if (!d) {
       rec.pSnap = { contact: pText }; rec.paxId = '';
     }
-    // 结单日期：优先用表单里填的，没填则沿用原值，首次结单默认今天
-    if (dealStatus(rec) === '已结单') {
-      rec.settledAt = data.settledAt || (prevStatus === '已结单' ? prevSettled : '') || todayStr();
-    } else delete rec.settledAt;
+    // 终止与正常结单互斥；终止单保留实际款项状态，但不再计入正常结单日期
+    if (rec.status === '异常终止') {
+      rec.terminatedAt = data.terminatedAt || (prevStatus === '异常终止' ? (d.terminatedAt || '') : '') || todayStr();
+      rec.terminateReason = data.terminateReason;
+      delete rec.settledAt;
+    } else {
+      delete rec.terminatedAt;
+      delete rec.terminateReason;
+      // 结单日期：优先用表单里填的，没填则沿用原值，首次结单默认今天
+      if (dealStatus(rec) === '已结单') {
+        rec.settledAt = data.settledAt || (prevStatus === '已结单' ? prevSettled : '') || todayStr();
+      } else delete rec.settledAt;
+    }
     if (!d) state.deals.push(rec);
 
     // 成交后：从台账移出（成单已保存快照，之后与台账互不影响）
     if (oHit) state.orders = state.orders.filter(x => x.id !== oHit.id);
     if (pHit) state.passengers = state.passengers.filter(x => x.id !== pHit.id);
     closeModal(); afterChange();
-    // 由「进行中」变「已结单」（或反向）：把资料文件夹在 成单 / 结单 之间移动
+    // 进行中 / 已结单 / 异常终止切换时：把资料文件夹移到对应归档位置
     if (prevStatus && prevStatus !== dealStatus(rec)) tryMoveDealFolder(rec);
     toast('已保存' + ((oHit || pHit) ? '，已从台账移出' : ''));
     if (typeof onSaved === 'function') onSaved(rec);
@@ -4742,6 +5305,7 @@ function migrateDeals() {
     if (!d.from && d.oSnap) d.from = d.oSnap.from || '';
     if (!d.to && d.oSnap) d.to = d.oSnap.to || '';
     // 旧版「已转」已取消，统一并入「已收」
+    if (d.status === '已终止') { d.status = '异常终止'; moved++; }
     if (d.deposit === '已转') d.deposit = '已收';
     if (d.balance === '已转') d.balance = '已收';
     if (!d.deposit) d.deposit = '未收';
@@ -4812,7 +5376,7 @@ function importDedupeOn() {
   const el = document.getElementById('importDedupe');
   return el ? el.checked : true;
 }
-function applyImport(res, source) {
+function applyImport(res, source, silent) {
   res = res || {};
   const dedupe = importDedupeOn();
   const o = dedupe ? dedupeSplit(res.orders, state.orders, recKey) : { fresh: res.orders || [], skipped: 0 };
@@ -4829,7 +5393,7 @@ function applyImport(res, source) {
   if (p.fresh.length) parts.push('乘机人 ' + p.fresh.length + ' 条');
   if (d.fresh.length) parts.push('成单 ' + d.fresh.length + ' 笔');
   const skipTxt = skipped ? '；跳过重复 ' + skipped + ' 条' : '';
-  if (!confirm('将追加：' + parts.join('、') + skipTxt + '，确定？')) return;
+  if (!silent && !confirm('将追加：' + parts.join('、') + skipTxt + '，确定？')) return;
   if (o.fresh.length) state.orders = state.orders.concat(o.fresh);
   if (p.fresh.length) state.passengers = state.passengers.concat(p.fresh);
   if (d.fresh.length) state.deals = state.deals.concat(d.fresh);
@@ -4912,7 +5476,8 @@ function exportCsvZip() {
   const dRows = state.deals.slice().sort((a, b) => (b.dealDate || '').localeCompare(a.dealDate || '')).map(d => {
     const o = d.oSnap || {}, p = d.pSnap || {};
     return [d.dealDate || '', dirText(d), d.depDate || '', d.from || '', d.to || '', o.contact || '', p.contact || '',
-      d.price || '', d.cost || '', d.depositAmt || '', d.deposit || '', d.balanceAmt || '', d.balance || '', d.note || '', d.settledAt || ''];
+      d.price || '', d.cost || '', d.depositAmt || '', d.deposit || '', d.balanceAmt || '', d.balance || '', d.note || '', d.settledAt || '',
+      dealStatus(d), d.terminatedAt || '', d.terminateReason || ''];
   });
   put('成单明细.csv', [DEAL_COLS.slice()].concat(dRows));
   const blob = zipStore(entries);
@@ -5063,8 +5628,8 @@ function parseRows(rows, sheetKind, nameHint, forceDir) {
 }
 
 /* ===== 成单（成交记录）的导入解析 ===== */
-const DEAL_COLS = ['成交日', '方向', '出发日期', '出发地', '目的地', '宠物订单', '乘机人', '收款', '成本', '定金金额', '定金状态', '尾款金额', '尾款状态', '备注', '结单日期'];
-const DEAL_FIELDS = ['dealDate', 'dir', 'depDate', 'from', 'to', 'oContact', 'pContact', 'price', 'cost', 'depositAmt', 'deposit', 'balanceAmt', 'balance', 'note', 'settledAt'];
+const DEAL_COLS = ['成交日', '方向', '出发日期', '出发地', '目的地', '宠物订单', '乘机人', '收款', '成本', '定金金额', '定金状态', '尾款金额', '尾款状态', '备注', '结单日期', '订单状态', '终止日期', '终止原因'];
+const DEAL_FIELDS = ['dealDate', 'dir', 'depDate', 'from', 'to', 'oContact', 'pContact', 'price', 'cost', 'depositAmt', 'deposit', 'balanceAmt', 'balance', 'note', 'settledAt', 'status', 'terminatedAt', 'terminateReason'];
 const DEAL_ALIAS = {
   dealDate: ['成交日', '成交日期', '成交时间', '日期'],
   dir: ['方向', '出国回国', '出国/回国'],
@@ -5081,6 +5646,9 @@ const DEAL_ALIAS = {
   balance: ['尾款状态'],
   note: ['备注', '备注说明', '说明'],
   settledAt: ['结单日期', '结单日', '结单时间'],
+  status: ['订单状态', '成单状态', '状态'],
+  terminatedAt: ['终止日期', '终止时间', '异常终止日期'],
+  terminateReason: ['终止原因', '异常原因', '终止说明'],
 };
 function normDealHead(v) { return str(v).replace(/\s+/g, '').replace(/（/g, '(').replace(/）/g, ')'); }
 function toIsoDate(v) {
@@ -5125,6 +5693,8 @@ function parseDealsRows(rows) {
     if (!dealDate && !oC && !pC && !from && !to) continue;
     const dirRaw = normDealHead(get('dir'));
     const dir = /回|in/i.test(dirRaw) ? 'in' : 'out';
+    const statusRaw = get('status'), terminated = /终止/.test(statusRaw);
+    const completed = !terminated && /已结单|已完成/.test(statusRaw);
     out.push({
       id: uid(), createdAt: new Date().toISOString(),
       dealDate: dealDate || todayStr(), depDate: toIsoDate(get('depDate')), dir: dir,
@@ -5132,9 +5702,12 @@ function parseDealsRows(rows) {
       oSnap: { contact: oC }, orderId: '', pSnap: { contact: pC }, paxId: '',
       price: get('price'), cost: get('cost'),
       depositAmt: get('depositAmt'), deposit: /已收|已转/.test(get('deposit')) ? '已收' : '未收',
-      balanceAmt: get('balanceAmt'), balance: /已收|已转/.test(get('balance')) ? '已收' : '未收',
+      balanceAmt: get('balanceAmt'), balance: completed || /已收|已转/.test(get('balance')) ? '已收' : '未收',
       note: get('note'),
-      settledAt: toIsoDate(get('settledAt')),
+      settledAt: terminated ? '' : toIsoDate(get('settledAt')),
+      status: terminated ? '异常终止' : '',
+      terminatedAt: terminated ? (toIsoDate(get('terminatedAt')) || dealDate || todayStr()) : '',
+      terminateReason: terminated ? get('terminateReason') : '',
     });
   }
   return out;
@@ -5164,6 +5737,189 @@ function textToRows(text) {
     return line.split(/\s{2,}|\s+/);
   });
 }
+/* ===== 微信自由文本识别：一行一条，如「米兰两只」「一月中旬纽瓦克一只周六日」 =====
+   思路：先把 时间 / 只数 / 急 / 配送 / 周末 从行里抠出来，剩下的当城市名；
+   方向沿用界面上的「出国 / 回国」：回国 = 城市 → 国内，出国 = 国内 → 城市。 */
+const FREE_CN_NUM = { '一': 1, '两': 2, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
+function freeCnNum(t) {
+  if (/^\d+$/.test(t)) return Number(t);
+  if (t === '十') return 10;
+  let m = t.match(/^([一二两三四五六七八九])十([一二三四五六七八九])$/);
+  if (m) return FREE_CN_NUM[m[1]] * 10 + FREE_CN_NUM[m[2]];
+  m = t.match(/^([一二两三四五六七八九])十$/);
+  if (m) return FREE_CN_NUM[m[1]] * 10;
+  m = t.match(/^([一二两三四五六七八九])$/);
+  return m ? FREE_CN_NUM[m[1]] : NaN;
+}
+function freeToHalf(s) {
+  return String(s).replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ');
+}
+/* 微信里的寒暄 / 汇总行，不当成单子 */
+const FREE_SKIP = /^(好的|收到|好嘞|好|ok|OK|谢谢|麻烦了|稍等|在吗|你好|嗯+|以上|共计|合计|总计|一共|名单|单子|如下|麻烦看下)/;
+function parseFreeLine(line) {
+  let s = freeToHalf(line).trim();
+  s = s.replace(/^[\s#*·•\-]+/, '').replace(/^\d{1,2}\s*[.、)）:：]\s*/, '');
+  const paren = [];
+  // 括号里的内容当备注，如（急）（需配送）
+  s = s.replace(/[（(]([^）)]{1,14})[）)]/g, (all, inner) => { const v = str(inner); if (v) paren.push(v); return ' '; });
+  let timeText = '';
+  const timeRes = [
+    /(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/,
+    /(\d{1,2})\s*[\/.]\s*(\d{1,2})(?!\d)/,
+    /([一二两三四五六七八九十]{1,3})\s*月\s*份?\s*(上旬|中旬|下旬|初|底|末|上|中|下)?/,
+    /(\d{1,2})\s*月\s*份?\s*(上旬|中旬|下旬|初|底|末|上|中|下)?/,
+    /(今天|明天|后天|本周|这周|下周|下下周|月底|月初|年前|年后|春节前|春节后|下个月)/,
+  ];
+  for (const re of timeRes) {
+    const m = s.match(re);
+    if (m) { timeText = m[0].replace(/\s+/g, ''); s = s.replace(m[0], ' '); break; }
+  }
+  let qty = '';
+  const qtyRes = [
+    /(\d{1,2})\s*[-~～到至]\s*(\d{1,2})\s*[只条个]/,
+    /(\d{1,2})\s*[只条个]/,
+    /([一二两三四五六七八九十]{1,3})\s*[只条个]/,
+  ];
+  for (const re of qtyRes) {
+    const m = s.match(re);
+    if (!m) continue;
+    if (m.length >= 3) {
+      const a = freeCnNum(m[1]), b = freeCnNum(m[2]);
+      qty = (a === b ? String(a) : a + '-' + b) + '只';
+    } else {
+      const n = freeCnNum(m[1]);
+      qty = (isNaN(n) ? m[1] : n) + '只';
+    }
+    s = s.replace(m[0], ' ');
+    break;
+  }
+  const flags = [];
+  const takeFlag = (re, label, useMatch) => {
+    const m = s.match(re);
+    if (!m) return;
+    flags.push(useMatch ? m[0] : label);
+    s = s.replace(m[0], ' ');
+  };
+  takeFlag(/需送上门|送货上门|上门配送|需要配送|需配送|要配送|需上门|配送|送到|上门/, '需配送');
+  takeFlag(/加急|紧急|急单|急/, '急');
+  takeFlag(/周末|周六日|周六周日|礼拜[一二三四五六日天]|周[一二三四五六日天]/, '', true);
+  let rest = s.replace(/[，,。；;：:、|／\/]/g, ' ').replace(/\s+/g, ' ').trim();
+  let from = '', to = '';
+  // 写成「米兰到上海 / 上海-纽约」这种明确路线的，按写的来
+  const route = rest.split(/(?:→|->|=>|—|－|-|到|至|飞)/).map(x => x.trim()).filter(Boolean);
+  if (route.length === 2 && route[0].length <= 12 && route[1].length <= 12) { from = route[0]; to = route[1]; rest = ''; }
+  return { timeText: timeText, from: from, to: to, city: rest, note: [qty].concat(flags, paren).filter(Boolean).join(' ') };
+}
+/* 整段文本 → 预览行（还没定方向归属的原始行） */
+function parseFreeText(text, dir) {
+  const out = [];
+  String(text == null ? '' : text).replace(/\r/g, '').split('\n').forEach(line => {
+    const raw = str(line);
+    if (!raw) return;
+    if (FREE_SKIP.test(raw)) return;
+    const p = parseFreeLine(raw);
+    const hasCity = !!(p.from || p.to || p.city);
+    if (!hasCity && !p.timeText && !p.note) return;
+    let from = p.from, to = p.to;
+    if (!hasCity) { from = ''; to = ''; }
+    else if (!p.from && !p.to) {
+      if (dir === 'in') { from = p.city; to = '国内'; }
+      else { from = '国内'; to = p.city; }
+    }
+    out.push({ include: true, raw: raw, timeText: p.timeText, from: from, to: to, note: p.note });
+  });
+  return out;
+}
+/* 自由文本识别结果预览：逐行可改，确认后才写入台账 */
+function openFreePreview(rows, meta) {
+  meta = meta || {};
+  let dir = meta.dir === 'in' ? 'in' : 'out';
+  const kind = meta.kind === 'pax' ? 'pax' : 'order';
+  const wrap = document.getElementById('modal');
+  let contact = str(meta.contact || '');
+  const countOn = () => rows.filter(r => r.include).length;
+  const paint = () => {
+    const body = rows.map((r, i) => `<tr>
+      <td style="text-align:center"><input type="checkbox" data-i="${i}" data-f="include"${r.include ? ' checked' : ''}></td>
+      <td><input data-i="${i}" data-f="timeText" value="${esc(r.timeText)}" placeholder="—" style="width:104px"></td>
+      <td><input data-i="${i}" data-f="from" value="${esc(r.from)}" style="width:94px"></td>
+      <td><input data-i="${i}" data-f="to" value="${esc(r.to)}" style="width:94px"></td>
+      <td><input data-i="${i}" data-f="note" value="${esc(r.note)}" placeholder="只数 / 急 / 配送"></td>
+      <td style="text-align:center"><button type="button" class="btn sm gray" data-del="${i}">删</button></td>
+    </tr>`).join('');
+    showModalHtml(`<h3>识别预览 · ${kind === 'order' ? '宠物订单（甲方端）' : '乘机人（乘客端）'} · ${rows.length} 行</h3>
+      <p class="hint">逐行核对：时间 / 出发地 / 目的地 / 备注（只数、急、配送）都能直接改；不需要的行取消勾选或点「删」。点「确认导入」才写进台账。</p>
+      <div class="grid2">
+        <label>方向</label>
+        <select id="fpDir"><option value="out"${dir === 'out' ? ' selected' : ''}>出国</option><option value="in"${dir === 'in' ? ' selected' : ''}>回国</option></select>
+        <label>联系方式</label>
+        <input id="fpContact" value="${esc(contact)}" placeholder="这批单子是谁发的（如：凡尘）">
+      </div>
+      <div class="wrap-table" style="margin-top:10px;max-height:44vh">
+        <table>
+          <thead><tr><th style="width:36px">✔</th><th>时间</th><th>出发地</th><th>目的地</th><th>备注</th><th style="width:52px"></th></tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+      </div>
+      <div class="footer">
+        <span class="left hint">已勾选 <b id="fpCount">${countOn()}</b> / ${rows.length} 行</span>
+        <button class="btn gray" id="formCancel">取消</button>
+        <button class="btn" id="fpOk">确认导入</button>
+      </div>`);
+    bindFp();
+  };
+  const bindFp = () => {
+    wrap.querySelectorAll('input[data-f]').forEach(el => {
+      const h = () => {
+        const r = rows[+el.dataset.i];
+        if (!r) return;
+        if (el.dataset.f === 'include') r.include = el.checked; else r[el.dataset.f] = el.value;
+        const c = document.getElementById('fpCount');
+        if (c) c.textContent = countOn();
+      };
+      el.oninput = h; el.onchange = h;
+    });
+    wrap.querySelectorAll('[data-del]').forEach(b => {
+      b.onclick = () => {
+        rows.splice(+b.dataset.del, 1);
+        if (!rows.length) { closeModal(); toast('已全部删除'); return; }
+        paint();
+      };
+    });
+    document.getElementById('fpContact').oninput = e => { contact = e.target.value; };
+    document.getElementById('fpDir').onchange = e => {
+      const nd = e.target.value === 'in' ? 'in' : 'out';
+      if (nd === dir) return;
+      dir = nd;
+      rows.forEach(r => {
+        const city = r.from === '国内' ? r.to : (r.to === '国内' ? r.from : '');
+        if (!city) return;
+        r.from = dir === 'in' ? city : '国内';
+        r.to = dir === 'in' ? '国内' : city;
+      });
+      paint();
+    };
+    document.getElementById('fpOk').onclick = () => {
+      const list = rows.filter(r => r.include && (str(r.from) || str(r.to) || str(r.timeText) || str(r.note)));
+      if (!list.length) { toast('没有勾选要导入的行'); return; }
+      const now = new Date().toISOString();
+      const recs = list.map(r => {
+        const rec = {
+          id: uid(), dir: dir, createdAt: now, updatedAt: now,
+          timeText: str(r.timeText), dateFrom: '', dateTo: '',
+          from: str(r.from), to: str(r.to), airline: '', note: str(r.note), contact: str(contact),
+          status: kind === 'order' ? '待匹配' : '可用', confirmedAt: todayStr(),
+        };
+        if (kind === 'order') rec.fee = '';
+        return rec;
+      });
+      closeModal();
+      applyImport(kind === 'order' ? { orders: recs } : { passengers: recs }, '自由文本导入', true);
+    };
+  };
+  paint();
+}
+
 /* PARSER-END */
 
 /* 导出：保持你熟悉的「甲方端 / 乘客端」双表并排版式（含出国/回国两块） */
@@ -5236,17 +5992,20 @@ function exportXlsx() {
     ['时间', '出发地', '目的地', '航司', '备注', '联系方式'],
     ['时间', '出发地', '目的地', '航司', '备注', '联系方式'], pL, pR), '乘客端');
 
-  // 成单：按月排版（成单 / 结单 × 出国 / 回国），并附一张明细表供导入回填
-  const dealHeads = ['出发日期', '成单日期', '出发地', '目的地', '宠物方', '乘机人', '报价', '成本', '利润', '定金', '尾款', '结单日期', '备注'];
+  // 成单：按月排版（成单 / 结单 / 异常终止 × 出国 / 回国），并附一张明细表供导入回填
+  const dealHeads = ['出发日期', '成单日期', '出发地', '目的地', '宠物方', '乘机人', '报价', '成本', '利润', '定金', '尾款', '结单 / 终止日期', '备注'];
   const hasMoney = v => String(v == null ? '' : v).trim() !== '';
   const dealProfit = d => moneyNum(d.price) - moneyNum(d.cost);
-  const dealRow = (d, settled) => {
+  const dealRow = (d, settled, isTerminated) => {
     const o = d.oSnap || {}, p = d.pSnap || {};
+    const endDate = isTerminated ? (d.terminatedAt || '') : (settled ? (d.settledAt || '') : '');
+    const note = isTerminated
+      ? ['【异常终止】' + (d.terminateReason || '未填原因'), d.note || ''].filter(Boolean).join('；')
+      : (d.note || '');
     const base = [d.depDate || '', d.dealDate || '', d.from || '', d.to || '', o.contact || '', p.contact || '', d.price || '',
       (d.cost || ''), (hasMoney(d.price) || hasMoney(d.cost)) ? dealProfit(d) : '',
-      ((d.depositAmt || '') + ' ' + (d.deposit || '')).trim(), ((d.balanceAmt || '') + ' ' + (d.balance || '')).trim(),
-      settled ? (d.settledAt || '') : ''];
-    return base.concat([d.note || '']);
+      ((d.depositAmt || '') + ' ' + (d.deposit || '')).trim(), ((d.balanceAmt || '') + ' ' + (d.balance || '')).trim(), endDate];
+    return base.concat([note]);
   };
   const pad = n => new Array(n).fill('');
   const pushTwo = (aoa, title, heads, left, right) => {
@@ -5266,25 +6025,32 @@ function exportXlsx() {
   const profitSum = arr => sumBy(arr, d => (hasMoney(d.price) || hasMoney(d.cost)) ? dealProfit(d) : 0);
   const monthMap = {};
   state.deals.forEach(d => {
-    if (dealStatus(d) === '进行中') {
+    if (dealStatus(d) === '异常终止') {
+      const m = dealTerminatedMonth(d); if (!m) return;
+      (monthMap[m] = monthMap[m] || { doing: [], done: [], terminated: [] }).terminated.push(d);
+    } else if (dealStatus(d) === '进行中') {
       const m = dealMonthKey(d.dealDate); if (!m) return;
-      (monthMap[m] = monthMap[m] || { doing: [], done: [] }).doing.push(d);
+      (monthMap[m] = monthMap[m] || { doing: [], done: [], terminated: [] }).doing.push(d);
     } else {
       const m = dealDoneMonth(d); if (!m) return;
-      (monthMap[m] = monthMap[m] || { doing: [], done: [] }).done.push(d);
+      (monthMap[m] = monthMap[m] || { doing: [], done: [], terminated: [] }).done.push(d);
     }
   });
   Object.keys(monthMap).sort().forEach(m => {
     const g = monthMap[m];
     g.doing.sort((a, b) => dealDepKey(a) - dealDepKey(b));
     g.done.sort((a, b) => (a.settledAt || '').localeCompare(b.settledAt || ''));
+    g.terminated.sort((a, b) => (a.terminatedAt || '').localeCompare(b.terminatedAt || ''));
     const lD = g.doing.filter(d => dirText(d) === '出国').map(d => dealRow(d, false));
     const rD = g.doing.filter(d => dirText(d) === '回国').map(d => dealRow(d, false));
     const lS = g.done.filter(d => dirText(d) === '出国').map(d => dealRow(d, true));
     const rS = g.done.filter(d => dirText(d) === '回国').map(d => dealRow(d, true));
-    const aoa = [[dealMonthLabel(m) + ' 成单 / 结单'], []];
+    const lT = g.terminated.filter(d => dirText(d) === '出国').map(d => dealRow(d, false, true));
+    const rT = g.terminated.filter(d => dirText(d) === '回国').map(d => dealRow(d, false, true));
+    const aoa = [[dealMonthLabel(m) + ' 成单 / 结单 / 异常终止'], []];
     pushTwo(aoa, '成单（进行中）· 共 ' + g.doing.length + ' 笔 · 已收定金 ' + fmtMoney(depPaid(g.doing)) + ' · 待收尾款 ' + fmtMoney(balUnpaid(g.doing)) + ' · 利润合计 ' + fmtMoney(profitSum(g.doing)), dealHeads, lD, rD);
     pushTwo(aoa, '结单（已完成）· 共 ' + g.done.length + ' 笔 · 已收定金 ' + fmtMoney(depPaid(g.done)) + ' · 已收尾款 ' + fmtMoney(balPaid(g.done)) + ' · 利润合计 ' + fmtMoney(profitSum(g.done)), dealHeads, lS, rS);
+    pushTwo(aoa, '异常终止 · 共 ' + g.terminated.length + ' 笔 · 已收定金 ' + fmtMoney(depPaid(g.terminated)) + ' · 已收尾款 ' + fmtMoney(balPaid(g.terminated)) + ' · 不再计入待收', dealHeads, lT, rT);
     XLSX.utils.book_append_sheet(wb, makeSheet(aoa), dealMonthLabel(m));
   });
 
@@ -5292,12 +6058,12 @@ function exportXlsx() {
   const dealAoa = [DEAL_COLS.slice()];
   state.deals.slice().sort((a, b) => (b.dealDate || '').localeCompare(a.dealDate || '')).forEach(d => {
     const o = d.oSnap || {}, p = d.pSnap || {};
-    dealAoa.push([d.dealDate || '', dirText(d), d.depDate || '', d.from || '', d.to || '', o.contact || '', p.contact || '', d.price || '', d.cost || '', d.depositAmt || '', d.deposit || '', d.balanceAmt || '', d.balance || '', d.note || '', d.settledAt || '']);
+    dealAoa.push([d.dealDate || '', dirText(d), d.depDate || '', d.from || '', d.to || '', o.contact || '', p.contact || '', d.price || '', d.cost || '', d.depositAmt || '', d.deposit || '', d.balanceAmt || '', d.balance || '', d.note || '', d.settledAt || '', dealStatus(d), d.terminatedAt || '', d.terminateReason || '']);
   });
   XLSX.utils.book_append_sheet(wb, makeSheet(dealAoa), '成单明细');
 
   XLSX.writeFile(wb, '宠物托运台账_' + todayStr() + '.xlsx');
-  toast('已导出台账（含按月成单 / 结单）');
+  toast('已导出台账（含按月成单 / 结单 / 异常终止）');
 }
 
 async function doExportXlsx() {
@@ -5367,6 +6133,12 @@ function doPasteImport() {
   const kind = document.getElementById('pasteKind').value;
   const auto = document.getElementById('pasteAuto').checked;
   const forceDir = auto ? null : document.getElementById('pasteDir').value;
+  if (kind === 'free') {
+    const list = parseFreeText(text, document.getElementById('pasteDir').value);
+    if (!list.length) { toast('没识别到单子：一行一条，如「米兰两只」「芝加哥3-4只（急）」'); return; }
+    openFreePreview(list, { dir: document.getElementById('pasteDir').value, kind: 'order' });
+    return;
+  }
   const rows = textToRows(text);
   if (kind === 'deal') {
     const deals = parseDealsRows(rows);
@@ -5563,6 +6335,20 @@ function bindEvents() {
   document.getElementById('statusFilter').onchange = e => { ui.status = e.target.value; renderLedger(); };
 
   document.getElementById('btnGenText').onclick = buildText;
+  /* AI 接口配置（Key 只存本机 localStorage） */
+  if (document.getElementById('btnAiTest')) {
+    aiInitUI();
+    document.getElementById('btnAiTest').onclick = aiTest;
+    document.getElementById('btnAiClear').onclick = aiClearKey;
+    ['aiBase', 'aiKey', 'aiModel'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.onchange = aiSaveCfg; el.onblur = aiSaveCfg; }
+    });
+  }
+  const btnAiPick = document.getElementById('btnAiPick');
+  if (btnAiPick) btnAiPick.onclick = aiPickHighIntent;
+  const btnAiGen = document.getElementById('btnAiGen');
+  if (btnAiGen) btnAiGen.onclick = aiGenBroadcast;
   const toggleTopN = () => { document.getElementById('bcTopN').style.display = document.getElementById('bcMode').value === 'pick' ? '' : 'none'; };
   toggleTopN();
   updatePickBtn();
@@ -5570,6 +6356,8 @@ function bindEvents() {
   document.getElementById('bcMode').onchange = () => {
     toggleTopN();
     updatePickBtn();
+    const ar = document.getElementById('aiPickResult');
+    if (ar) ar.style.display = 'none';
     if (document.getElementById('bcMode').value === 'custom' && !pickedBroadcastIds(audienceKind()).length) {
       buildText();
       openBroadcastPicker();
@@ -5582,6 +6370,8 @@ function bindEvents() {
     document.getElementById('bcSplitDir').checked = false;
     document.getElementById('bcText').value = '';
     clearImages();
+    const ar = document.getElementById('aiPickResult');
+    if (ar) ar.style.display = 'none';
     updatePickBtn();
     if (document.getElementById('bcMode').value === 'custom') buildText();
   });
@@ -5661,18 +6451,24 @@ function bindEvents() {
 
   document.getElementById('btnPasteImport').onclick = doPasteImport;
   document.getElementById('pasteAuto').onchange = e => {
-    document.getElementById('pasteDir').disabled = e.target.checked;
+    document.getElementById('pasteDir').disabled = e.target.checked && document.getElementById('pasteKind').value !== 'free';
   };
   document.getElementById('pasteDir').disabled = true;
   // 「成单」没有方向开关：方向由每行的「方向」列决定，这里把方向控件收起并换提示
   const pasteKindSel = document.getElementById('pasteKind');
   const syncPasteHint = () => {
-    const isDeal = pasteKindSel.value === 'deal';
-    document.getElementById('pasteAutoWrap').style.display = isDeal ? 'none' : '';
+    const mode = pasteKindSel.value;
+    const isDeal = mode === 'deal';
+    const isFree = mode === 'free';
+    document.getElementById('pasteAutoWrap').style.display = (isDeal || isFree) ? 'none' : '';
     document.getElementById('pasteDir').style.display = isDeal ? 'none' : '';
+    // 自由文本按上方的出国 / 回国统一归类，所以方向必须可选
+    document.getElementById('pasteDir').disabled = isFree ? false : document.getElementById('pasteAuto').checked;
     document.getElementById('pasteHint').textContent = isDeal
-      ? '成单列顺序：成交日 / 方向 / 出发日期 / 出发地 / 目的地 / 宠物订单 / 乘机人 / 收款 / 成本 / 定金金额 / 定金状态 / 尾款金额 / 尾款状态 / 备注 / 结单日期（带表头时按表头名自动识别）。'
-      : '列顺序需为：时间 / 出发地 / 目的地 / 航司要求(或航司) / 备注 / 费用(仅甲方端) / 联系方式。某栏没有内容时用「/」占位，例如：11月底 上海 温哥华 加航 / / 凡尘（表示备注、费用为空，联系方式=凡尘）。';
+      ? '成单列顺序：成交日 / 方向 / 出发日期 / 出发地 / 目的地 / 宠物订单 / 乘机人 / 收款 / 成本 / 定金金额 / 定金状态 / 尾款金额 / 尾款状态 / 备注 / 结单日期 / 订单状态 / 终止日期 / 终止原因（带表头时按表头名自动识别；旧版 15 列仍可导入）。'
+      : isFree
+        ? '微信自由文本：一行一条，如「米兰两只」「一月中旬纽瓦克一只周六日」「芝加哥3-4只（急）」「波特兰一只需配送」。会认时间、只数、急/配送/周末，剩下的当城市；按上方「出国 / 回国」统一归类，识别后先出预览表，核对完再导入。'
+        : '列顺序需为：时间 / 出发地 / 目的地 / 航司要求(或航司) / 备注 / 费用(仅甲方端) / 联系方式。某栏没有内容时用「/」占位，例如：11月底 上海 温哥华 加航 / / 凡尘（表示备注、费用为空，联系方式=凡尘）。';
   };
   pasteKindSel.onchange = syncPasteHint;
   syncPasteHint();
