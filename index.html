@@ -211,6 +211,15 @@
     overflow: auto; max-height: 62vh; border: 1px solid var(--line-soft);
     border-radius: 12px; overscroll-behavior: contain; background: #fff;
   }
+  /* ===== 多选批量操作 ===== */
+  .batch-bar {
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%;
+    margin-top: 8px; padding: 7px 10px; font-size: 12px;
+    border: 1px dashed var(--line); border-radius: 10px; background: var(--surface-2);
+  }
+  .batch-bar b { font-size: 12px; }
+  .sel-cell { width: 34px; text-align: center; }
+  .sel-cell input { cursor: pointer; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
   .dot.fresh { background: #22a06b; }
   .dot.warn { background: #e0a52e; }
@@ -1323,6 +1332,13 @@
         <select id="statusFilter" data-page-node-id="BQ7Fqon27CbLap5I2T8JgE"></select>
         <span class="muted" id="ledgerCount" data-page-node-id="h0uwBzGMxUB4KXArpFzFpj"></span>
       </div>
+      <div class="batch-bar" id="ledgerBatch" style="display:none">
+        <b id="ledgerSelCount">已选 0 条</b>
+        <select id="ledgerBatchStatus" style="width:auto"></select>
+        <button class="btn sm" id="ledgerBatchConfirm" type="button">标记今日已确认</button>
+        <button class="btn sm danger" id="ledgerBatchDel" type="button">删除所选</button>
+        <button class="btn sm ghost" id="ledgerBatchClear" type="button">取消选择</button>
+      </div>
       <div class="wrap-table" data-page-node-id="8zYOOJaU0whAk5O1U2tLTN">
         <table data-page-node-id="2Q27urOZxFbTlHfRfAVG21">
           <thead id="ledgerHead" data-page-node-id="aHjKKKSHMXyF7xvT8B9rOC"></thead>
@@ -1402,6 +1418,12 @@
         <span class="muted" id="poolCount" data-page-node-id="RYfBPdPdC44dqrZrjw8iLT"></span>
         <span style="flex:1" data-page-node-id="zEjwhtEiHnmCGC3aJ6ZgIN"></span>
         <label class="chk" data-page-node-id="WDTEzGcno8mGgBBnfTogFK"><input type="checkbox" id="poolShowArchived" data-page-node-id="adjtJSNPrEqAmb2YkJmrvo"> 显示已失效 / 已成单</label>
+      </div>
+      <div class="batch-bar" id="poolBatch" style="display:none">
+        <b id="poolSelCount">已选 0 条</b>
+        <button class="btn sm" id="poolBatchRenew" type="button">重新启用所选（48 小时）</button>
+        <button class="btn sm danger" id="poolBatchDel" type="button">删除所选</button>
+        <button class="btn sm ghost" id="poolBatchClear" type="button">取消选择</button>
       </div>
       <div id="poolBody" data-page-node-id="Pzf5FhFzh6AceVHEdOnCkl"></div>
     </div>
@@ -1622,7 +1644,7 @@
 <script>
 /* ========================= 基础工具 ========================= */
 /* 版本号：改版时只改这里，发布.bat 会读取它并提示“四份一致” */
-const APP_VERSION = '2026.12.16.1';
+const APP_VERSION = '2026.12.24.1';
 const STORAGE_KEY = 'pet_transport_workbench_v1';
 /* 是否运行在预览窗口的 iframe 里（此时原生文件选择器不可用，会跳到空白页） */
 const EMBEDDED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
@@ -2390,20 +2412,99 @@ function renderLedgerTabs() {
     `<button data-tab="${t.key}" class="${t.key === state.activeTab ? 'active' : ''}">${t.label}</button>`
   ).join('');
   box.querySelectorAll('button').forEach(b =>
-    b.onclick = () => { state.activeTab = b.dataset.tab; ui.search = ''; ui.status = ''; save({ kind: 'ui' }); renderLedger(); }
+    b.onclick = () => { state.activeTab = b.dataset.tab; ui.search = ''; ui.status = ''; ledgerSel.clear(); save({ kind: 'ui' }); renderLedger(); }
   );
 }
 function currentTab() { return TABS.find(t => t.key === state.activeTab) || TABS[0]; }
+
+/* 批量选择：key = o:id / p:id；切换页签时清空，避免跨表误操作 */
+const ledgerSel = new Set();
+function ledgerKey(kind, id) { return (kind === 'order' ? 'o:' : 'p:') + id; }
+function ledgerSelected(kind) {
+  const pre = kind === 'order' ? 'o:' : 'p:';
+  const out = [];
+  ledgerSel.forEach(k => { if (k.indexOf(pre) === 0) out.push(k.slice(2)); });
+  return out;
+}
+function renderLedgerBatch(kind) {
+  const bar = document.getElementById('ledgerBatch');
+  if (!bar) return;
+  const ids = ledgerSelected(kind);
+  bar.style.display = ids.length ? '' : 'none';
+  const cnt = document.getElementById('ledgerSelCount');
+  if (cnt) cnt.textContent = '已选 ' + ids.length + ' 条';
+  const sel = document.getElementById('ledgerBatchStatus');
+  if (sel) {
+    const stList = kind === 'order' ? ORDER_STATUS : PAX_STATUS;
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">批量改状态…</option>' + stList.map(s => `<option>${s}</option>`).join('');
+    sel.value = stList.includes(cur) ? cur : '';
+  }
+}
+function bindLedgerBatch() {
+  const del = document.getElementById('ledgerBatchDel');
+  if (!del || del.dataset.bound) return;
+  del.dataset.bound = '1';
+  const kindNow = () => currentTab().kind;
+  document.getElementById('ledgerBatchClear').onclick = () => {
+    const kind = kindNow();
+    ledgerSelected(kind).forEach(id => ledgerSel.delete(ledgerKey(kind, id)));
+    renderLedger();
+  };
+  document.getElementById('ledgerBatchStatus').onchange = e => {
+    const st = e.target.value;
+    if (!st) return;
+    const kind = kindNow();
+    const arr = listOf(kind);
+    const now = new Date().toISOString();
+    let n = 0;
+    ledgerSelected(kind).forEach(id => {
+      const r = arr.find(x => x.id === id);
+      if (r && r.status !== st) { r.status = st; r.updatedAt = now; n++; }
+      ledgerSel.delete(ledgerKey(kind, id));
+    });
+    e.target.value = '';
+    if (!n) { toast('所选记录的状态已经是「' + st + '」'); renderLedger(); return; }
+    afterChange();
+    toast('已把 ' + n + ' 条改成「' + st + '」');
+  };
+  document.getElementById('ledgerBatchConfirm').onclick = () => {
+    const kind = kindNow();
+    const arr = listOf(kind);
+    const t = todayStr(), now = new Date().toISOString();
+    let n = 0;
+    ledgerSelected(kind).forEach(id => {
+      const r = arr.find(x => x.id === id);
+      ledgerSel.delete(ledgerKey(kind, id));
+      if (r && r.confirmedAt !== t) { r.confirmedAt = t; r.updatedAt = now; n++; }
+    });
+    if (!n) { toast('所选记录今天都确认过了'); renderLedger(); return; }
+    afterChange();
+    toast('已标记 ' + n + ' 条为今日已确认');
+  };
+  document.getElementById('ledgerBatchDel').onclick = () => {
+    const kind = kindNow();
+    const arr = listOf(kind);
+    const ids = ledgerSelected(kind);
+    const items = ids.map(id => arr.find(x => x.id === id)).filter(Boolean);
+    if (!items.length) return;
+    if (!confirm('确定删除所选 ' + items.length + ' 条？删除后可在顶部「回退」或「数据 → 最近删除」找回。')) return;
+    addTrash(kind, '批量删除 ' + items.length + ' 条', items);
+    state[kind === 'order' ? 'orders' : 'passengers'] = arr.filter(x => items.indexOf(x) < 0);
+    ids.forEach(id => ledgerSel.delete(ledgerKey(kind, id)));
+    afterChange();
+    toast('已删除 ' + items.length + ' 条，可用顶部「回退」找回');
+  };
+}
 
 function renderLedger() {
   renderLedgerTabs();
   const tab = currentTab();
   const isOrder = tab.kind === 'order';
+  const kind = tab.kind;
   const heads = isOrder
     ? ['时间', '出发地', '目的地', '航司要求', '备注', '费用', '联系方式', '状态', '最后确认', '操作']
     : ['时间', '出发地', '目的地', '航司', '备注', '联系方式', '状态', '最后确认', '操作'];
-  document.getElementById('ledgerHead').innerHTML =
-    '<tr>' + heads.map(h => `<th>${h}</th>`).join('') + '</tr>';
 
   // 状态筛选
   const stList = isOrder ? ORDER_STATUS : PAX_STATUS;
@@ -2415,7 +2516,7 @@ function renderLedger() {
   const sb = document.getElementById('searchBox');
   if (sb.value !== ui.search) sb.value = ui.search;
 
-  let recs = listOf(tab.kind).filter(r => r.dir === tab.dir);
+  let recs = listOf(kind).filter(r => r.dir === tab.dir);
   if (ui.status) recs = recs.filter(r => r.status === ui.status);
   if (ui.search) {
     const q = ui.search.toLowerCase();
@@ -2424,11 +2525,17 @@ function renderLedger() {
   }
   recs = sortRecs(recs);
 
+  const allSel = recs.length > 0 && recs.every(r => ledgerSel.has(ledgerKey(kind, r.id)));
+  document.getElementById('ledgerHead').innerHTML =
+    '<tr><th class="sel-cell"><input type="checkbox" id="ledgerSelAll" title="全选当前列表"' + (allSel ? ' checked' : '') + '></th>' +
+    heads.map(h => `<th>${h}</th>`).join('') + '</tr>';
+
   document.getElementById('ledgerCount').textContent = `共 ${recs.length} 条`;
 
   const body = document.getElementById('ledgerBody');
   if (!recs.length) {
-    body.innerHTML = `<tr><td colspan="10" class="muted" style="padding:24px;text-align:center">暂无记录，点「＋ 新增记录」开始录入</td></tr>`;
+    body.innerHTML = `<tr><td colspan="${heads.length + 1}" class="muted" style="padding:24px;text-align:center">暂无记录，点「＋ 新增记录」开始录入</td></tr>`;
+    renderLedgerBatch(kind);
     return;
   }
   body.innerHTML = recs.map(r => {
@@ -2449,8 +2556,26 @@ function renderLedger() {
       <button class="btn sm ghost" data-act="edit" data-id="${r.id}">改</button>
       <button class="btn sm gray" data-act="confirm" data-id="${r.id}">今日已确认</button>
       <button class="btn sm danger" data-act="del" data-id="${r.id}">删</button>`;
-    return '<tr>' + cells.map((c, i) => i >= cells.length - 2 ? `<td>${c}</td>` : `<td>${c || '<span class="muted">-</span>'}</td>`).join('') + `<td>${ops}</td></tr>`;
+    const checked = ledgerSel.has(ledgerKey(kind, r.id)) ? ' checked' : '';
+    return '<tr><td class="sel-cell"><input type="checkbox" class="row-sel" data-id="' + r.id + '"' + checked + '></td>' +
+      cells.map((c, i) => i >= cells.length - 2 ? `<td>${c}</td>` : `<td>${c || '<span class="muted">-</span>'}</td>`).join('') + `<td>${ops}</td></tr>`;
   }).join('');
+
+  body.querySelectorAll('input.row-sel').forEach(cb => {
+    cb.onchange = () => {
+      const k = ledgerKey(kind, cb.dataset.id);
+      if (cb.checked) ledgerSel.add(k); else ledgerSel.delete(k);
+      renderLedgerBatch(kind);
+      const all = document.getElementById('ledgerSelAll');
+      if (all) all.checked = recs.every(x => ledgerSel.has(ledgerKey(kind, x.id)));
+    };
+  });
+  const allBox = document.getElementById('ledgerSelAll');
+  if (allBox) allBox.onchange = () => {
+    if (allBox.checked) recs.forEach(r => ledgerSel.add(ledgerKey(kind, r.id)));
+    else recs.forEach(r => ledgerSel.delete(ledgerKey(kind, r.id)));
+    renderLedger();
+  };
 
   body.querySelectorAll('button[data-act]').forEach(b => {
     b.onclick = () => {
@@ -2467,6 +2592,7 @@ function renderLedger() {
           if (i >= 0) {
             addTrash(tab.kind, recBrief(arr[i]), [arr[i]]);
             arr.splice(i, 1);
+            ledgerSel.delete(ledgerKey(tab.kind, id));
           }
           afterChange();
           toast('已删除，可用顶部「回退」找回');
@@ -2481,6 +2607,7 @@ function renderLedger() {
       }
     };
   });
+  renderLedgerBatch(kind);
 }
 
 /* ========================= 全局回退 / 最近删除 =========================
@@ -3996,6 +4123,53 @@ function addPoolLines() {
     msg.textContent = '已加入 ' + ok + ' 条，48 小时内有效';
   }
 }
+/* 匹配池批量选择：失效积压时一次勾选处理 */
+const poolSel = new Set();
+function renderPoolBatch() {
+  const bar = document.getElementById('poolBatch');
+  if (!bar) return;
+  const n = poolSel.size;
+  bar.style.display = n ? '' : 'none';
+  const cnt = document.getElementById('poolSelCount');
+  if (cnt) cnt.textContent = '已选 ' + n + ' 条';
+  const renew = document.getElementById('poolBatchRenew');
+  if (renew) {
+    const expired = Array.from(poolSel).filter(id => {
+      const x = state.matchPool.find(v => v.id === id);
+      return x && poolStatus(x) === 'expired';
+    }).length;
+    renew.textContent = expired ? '重新启用已失效（' + expired + ' 条）' : '重新启用所选（48 小时）';
+    renew.disabled = !expired;
+  }
+}
+function bindPoolBatch() {
+  const bar = document.getElementById('poolBatch');
+  if (!bar || bar.dataset.bound) return;
+  bar.dataset.bound = '1';
+  document.getElementById('poolBatchClear').onclick = () => { poolSel.clear(); renderPool(); };
+  document.getElementById('poolBatchRenew').onclick = () => {
+    const now = new Date().toISOString();
+    let n = 0;
+    Array.from(poolSel).forEach(id => {
+      const x = state.matchPool.find(v => v.id === id);
+      if (x && poolStatus(x) === 'expired') { x.createdAt = now; x.status = 'active'; n++; }
+    });
+    poolSel.clear();
+    if (!n) { toast('所选里没有已失效的记录'); renderPool(); return; }
+    afterChange();
+    toast('已重新启用 ' + n + ' 条，48 小时内有效');
+  };
+  document.getElementById('poolBatchDel').onclick = () => {
+    const items = Array.from(poolSel).map(id => state.matchPool.find(v => v.id === id)).filter(Boolean);
+    if (!items.length) return;
+    if (!confirm('确定删除所选 ' + items.length + ' 条匹配池记录？删除后可在「数据 → 最近删除」找回。')) return;
+    addTrash('pool', '批量删除 ' + items.length + ' 条', items);
+    state.matchPool = state.matchPool.filter(x => items.indexOf(x) < 0);
+    poolSel.clear();
+    afterChange();
+    toast('已删除 ' + items.length + ' 条，可用顶部「回退」找回');
+  };
+}
 function renderPool() {
   const body = document.getElementById('poolBody');
   if (!body) return;
@@ -4012,6 +4186,7 @@ function renderPool() {
       (archived.length ? ' · 已成单 ' + convN + ' / 已失效 ' + expN : '');
   }
   const rows = ui.poolArchived ? active.concat(archived) : active;
+  Array.from(poolSel).forEach(id => { if (!state.matchPool.some(x => x.id === id)) poolSel.delete(id); });
 
   const row = x => {
     const st = poolStatus(x);
@@ -4028,7 +4203,9 @@ function renderPool() {
            <button class="btn sm ghost" data-pool-act="edit" data-pool-id="${x.id}">改</button>
            <button class="btn sm danger" data-pool-act="del" data-pool-id="${x.id}">删</button>`;
     const created = localDateStr(x.createdAt);
+    const checked = poolSel.has(x.id) ? ' checked' : '';
     return `<tr>
+      <td class="sel-cell"><input type="checkbox" class="pool-sel" data-pid="${x.id}"${checked}></td>
       <td>${esc(x.timeText || x.time) || '-'}
         <div class="muted" style="font-size:11px">录入 ${created ? created.slice(5).replace('-', '/') : '-'}</div></td>
       <td>${esc(x.client) || '-'}</td>
@@ -4040,10 +4217,26 @@ function renderPool() {
     </tr>`;
   };
 
+  const allSel = rows.length > 0 && rows.every(x => poolSel.has(x.id));
   body.innerHTML = `<div class="wrap-table"><table>
-      <thead><tr><th>出发时间</th><th>甲方</th><th>客户</th><th>行程</th><th>方向</th><th>状态</th><th>操作</th></tr></thead>
-      <tbody>${rows.length ? rows.map(row).join('') : '<tr><td colspan="7" class="muted" style="padding:12px">暂无待跟进记录，把今天有意向的写进上方输入框。</td></tr>'}</tbody>
+      <thead><tr><th class="sel-cell"><input type="checkbox" id="poolSelAll" title="全选当前列表"${allSel ? ' checked' : ''}></th><th>出发时间</th><th>甲方</th><th>客户</th><th>行程</th><th>方向</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody>${rows.length ? rows.map(row).join('') : '<tr><td colspan="8" class="muted" style="padding:12px">暂无待跟进记录，把今天有意向的写进上方输入框。</td></tr>'}</tbody>
     </table></div>`;
+
+  body.querySelectorAll('input.pool-sel').forEach(cb => {
+    cb.onchange = () => {
+      if (cb.checked) poolSel.add(cb.dataset.pid); else poolSel.delete(cb.dataset.pid);
+      renderPoolBatch();
+      const head = document.getElementById('poolSelAll');
+      if (head) head.checked = rows.every(x => poolSel.has(x.id));
+    };
+  });
+  const allBox = document.getElementById('poolSelAll');
+  if (allBox) allBox.onchange = () => {
+    if (allBox.checked) rows.forEach(x => poolSel.add(x.id));
+    else rows.forEach(x => poolSel.delete(x.id));
+    renderPool();
+  };
 
   body.querySelectorAll('button[data-pool-id]').forEach(b => {
     b.onclick = () => {
@@ -4060,11 +4253,13 @@ function renderPool() {
       } else if (confirm('确定从匹配池删除「' + (x.client || '') + '→' + (x.customer || '') + '」？删除后可在「数据 → 最近删除」找回。')) {
         addTrash('pool', [x.timeText || x.time, x.client, x.customer].filter(Boolean).join(' '), [x]);
         state.matchPool = state.matchPool.filter(v => v.id !== x.id);
+        poolSel.delete(x.id);
         afterChange();
         toast('已删除，可用顶部「回退」找回');
       }
     };
   });
+  renderPoolBatch();
 }
 function openPoolForm(x) {
   const modal = document.getElementById('modal');
@@ -6333,6 +6528,8 @@ function bindEvents() {
   const applySearch = debounce(v => { ui.search = v; renderLedger(); }, 150);
   document.getElementById('searchBox').oninput = e => applySearch(e.target.value);
   document.getElementById('statusFilter').onchange = e => { ui.status = e.target.value; renderLedger(); };
+  bindLedgerBatch();
+  bindPoolBatch();
 
   document.getElementById('btnGenText').onclick = buildText;
   /* AI 接口配置（Key 只存本机 localStorage） */
